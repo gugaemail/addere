@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 vi.mock('@addere/db', async () => (await import('../../../../test-utils/prisma-mock')).mockDb())
 
@@ -46,6 +46,10 @@ beforeEach(() => {
   resetPrismaMock()
   runMock.mockReset()
   prismaMock.branch.findMany.mockResolvedValue([{ idProtheus: '01' }])
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('syncContract — consulta legada (sem {{DESDE}})', () => {
@@ -278,6 +282,10 @@ describe('syncContract — apagado e incluído de novo, e paginação instável'
 
 describe('syncContract — SALES incremental', () => {
   it('nota cancelada com 60 dias sai pela chave — a janela de 7 dias nunca a alcançava', async () => {
+    // Relógio no dia do cursor: a janela é "hoje − 400 dias", e com o relógio
+    // de verdade o limite fixo abaixo deixou de valer em 03/12/2026
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-08T12:00:00Z'))
     publish(SALES_SQL)
     prismaMock.intelSyncCursor.findUnique.mockResolvedValue({ stamp: '2026-10-08 11:43:19.920' })
     runMock.mockResolvedValue({
