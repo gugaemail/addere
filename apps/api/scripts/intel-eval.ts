@@ -1,20 +1,36 @@
-// Eval de regressão do agente via CLI (E6): npm run intel:eval -w @addere/api
+// Eval de regressão do agente via CLI (E6):
+//   npm run intel:eval -w @addere/api -- [--company <id>] [--model <id>]
 // Requer DB acessível; sem ANTHROPIC_API_KEY os casos ficam SKIPPED.
 // Carrega o .env como o server.ts faz — sem isso o schema de env recusa a
 // partida e o comando documentado não roda fora de um shell já exportado.
 import 'dotenv/config'
 import { prisma } from '@addere/db'
+import { LLM_MODEL_IDS } from '@addere/types'
+import { env } from '../src/lib/env'
 import { runEval } from '../src/modules/intelligence/eval/eval.service'
 
-async function main() {
-  const companyArg = process.argv.indexOf('--company')
-  const company =
-    companyArg > -1
-      ? await prisma.company.findUniqueOrThrow({ where: { id: process.argv[companyArg + 1] } })
-      : await prisma.company.findFirstOrThrow({ where: { active: true } })
+function argValue(flag: string): string | undefined {
+  const at = process.argv.indexOf(flag)
+  return at > -1 ? process.argv[at + 1] : undefined
+}
 
-  console.log(`[eval] empresa: ${company.name}`)
-  const summary = await runEval(company)
+async function main() {
+  // --model roda o mesmo teste do "Rodar teste" da ficha de custo, mas imprime
+  // o texto reprovado — o painel mostra só o motivo. Sem ele, o modelo da empresa
+  const model = argValue('--model')
+  if (model !== undefined && !(LLM_MODEL_IDS as readonly string[]).includes(model)) {
+    throw new Error(`modelo desconhecido: ${model} — use um de: ${LLM_MODEL_IDS.join(', ')}`)
+  }
+
+  const companyId = argValue('--company')
+  const company = companyId
+    ? await prisma.company.findUniqueOrThrow({ where: { id: companyId } })
+    : await prisma.company.findFirstOrThrow({ where: { active: true } })
+
+  console.log(
+    `[eval] empresa: ${company.name} · modelo: ${model ?? company.llmModel ?? env.INTEL_LLM_MODEL}`
+  )
+  const summary = await runEval(company, { model })
   // O que não passou de primeira, com a resposta reprovada — decide se o ajuste
   // é na regra do self-check ou no prompt
   for (const item of summary.notFirst) {

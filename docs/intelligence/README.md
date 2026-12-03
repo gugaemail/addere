@@ -165,7 +165,7 @@ npm run intel:onboarding -w @addere/api -- [--company <id>]
 
 # Regressão do agente — congelar e rodar
 npm run intel:freeze-eval -w @addere/api
-npm run intel:eval -w @addere/api
+npm run intel:eval -w @addere/api -- [--company <id>] [--model <id>]
 ```
 
 `INTEL_GEOCODER=mock` é o que você quer em qualquer ambiente que não seja
@@ -215,6 +215,21 @@ Critério de aprovação — o comando sai com código 1 fora dele:
 
 Sem `ANTHROPIC_API_KEY` os casos ficam `SKIPPED` e o eval sai **REPROVADO** —
 tudo pulado não testou nada.
+
+**Ver o texto reprovado de um teste de modelo.** O "Rodar teste" da ficha de
+custo mostra só o motivo de cada caso que não passou de primeira. O texto sai no
+CLI, que roda o mesmo teste com `--model` (sem ele, usa o modelo da empresa).
+Como o banco de produção só é acessível de dentro do Render, rode na aba
+**Shell** do `addere-api` (o build instala as devDependencies, então o `tsx`
+está lá):
+
+```bash
+npm run intel:eval -w @addere/api -- --company <id da empresa> --model claude-haiku-5-5
+```
+
+O id é o da URL de Empresas no painel (`/empresas/<id>`). O teste de um modelo
+diferente do da empresa não grava o resultado nos casos congelados, igual ao
+botão, e o custo entra no mês da empresa como `eval`.
 
 ## Retenção e LGPD (D4, §2.13)
 

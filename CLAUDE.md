@@ -96,7 +96,7 @@ npx prisma validate         # validar schema sem DB
 npm run intel:onboarding -w @addere/api    # prontidão do tenant para o piloto (só lê)
 npm run intel:smoke -w @addere/api         # pipeline completo com dados sintéticos
 npm run intel:freeze-eval -w @addere/api   # congela 20 casos de regressão do agente
-npm run intel:eval -w @addere/api          # roda o eval (SKIPPED sem ANTHROPIC_API_KEY)
+npm run intel:eval -w @addere/api          # roda o eval (SKIPPED sem ANTHROPIC_API_KEY; -- --company <id> --model <id>)
 
 # Qualidade (raiz do monorepo)
 npm run lint          # ESLint flat config (eslint.config.mjs)
