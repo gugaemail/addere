@@ -206,7 +206,10 @@ suíte inteira do status mais numeroso, que não exercitava o prompt —, e mais
 `agent/prompts/*.ts`** (plano 012). O eval roda sem cache, confere o `expected`
 de cada caso (bloqueado manda resolver a pendência, mix cortado é citado, novo
 não tem confiança alta; mensagem sem rótulo interno e com pergunta no fim) e
-separa a aprovação de primeira da que só veio na regeneração.
+separa a aprovação de primeira da que só veio na regeneração. "Citado" é pelo
+código, pela descrição inteira ou pelo nome com a medida ("os sacos 100L
+preto") — até 02/12/2026 era a descrição do Protheus letra por letra, e o teste
+do Haiku 5.5 reprovava texto que nomeava o produto (`mentionsProduct`).
 
 Critério de aprovação — o comando sai com código 1 fora dele:
 
