@@ -59,6 +59,10 @@ const MUST_FAIL: Array<[string, string, SelfCheckFacts, string]> = [
   ['bloqueado: novidades', 'Leve novidades para C2.', portfolio, 'bloqueado C2'],
   ['novo: costuma comprar', 'C3 costuma comprar todo mês.', portfolio, 'cliente novo C3'],
   ['novo: ciclo de N dias', 'Ele tem ciclo de 2 dias.', newBriefing, 'cliente novo C1'],
+  // Pergunta e negação desarmam só o próprio trecho (teste do Haiku 02/12)
+  ['novo: afirmação depois da pergunta', 'Pergunte pelo mix; ele costuma comprar todo mês.', newBriefing, 'cliente novo C1'],
+  ['novo: "os dados confirmam" é afirmação', 'Os dados confirmam que ele compra todo mês.', newBriefing, 'cliente novo C1'],
+  ['novo: dupla negação é afirmação', 'Ele não deixa de comprar todo mês.', newBriefing, 'cliente novo C1'],
   ['pseudônimo em caixa baixa', 'Comece por c1 hoje.', portfolio, 'pseudônimo malformado: c1'],
   ['dupla negação é ordem de venda', 'Não deixe de oferecer o lançamento a C2.', portfolio, 'bloqueado C2'],
   ['negação em outro trecho não desarma', 'Não visite à tarde, ofereça o mix a C2.', portfolio, 'bloqueado C2'],
@@ -99,6 +103,23 @@ const MUST_PASS: Array<[string, string, SelfCheckFacts]> = [
   ['bloqueado: resolver pendência', 'C2 está bloqueado: cobre o título de R$ 900 antes de visitar.', portfolio],
   ['bloqueado em briefing: só pendência', 'Título de R$ 900 vencido há 35 dias. Resolva com o financeiro antes de entrar.', blockedBriefing],
   ['novo sem certeza de ciclo', 'C3 fez 2 pedidos; ainda é cedo para falar em ciclo.', portfolio],
+  // Teste do Haiku 5.5 de 02/12: as 3 reprovações de cliente novo eram a pergunta
+  [
+    'novo: perguntar o que ele costuma comprar (Haiku 02/12)',
+    'Antes de entrar, pergunte ao C1 o que ele costuma comprar e confirme o volume esperado para montar a proposta.',
+    newBriefing,
+  ],
+  [
+    'novo: confirmar o que ele costuma comprar (Haiku 02/12)',
+    'Confirme na visita o perfil do negócio de C1 e o que ele costuma comprar, já que o sistema ainda não tem dados para isso.',
+    newBriefing,
+  ],
+  [
+    'novo: perguntar qual a frequência (Haiku 02/12)',
+    'Pergunte ao cliente o que ele costuma comprar e qual a frequência, e anote para formar o histórico.',
+    newBriefing,
+  ],
+  ['novo: negar a certeza do ciclo', 'Com histórico tão curto, não dá para dizer que ele compra todo mês.', newBriefing],
   ['cidade com número no nome', 'Comece por Três Corações e siga para Sete Lagoas com C1.', portfolio],
   ['número por extenso que está nos fatos', 'São três clientes para hoje, começando por C1.', portfolio],
   ['venda para quem não está bloqueado', 'Ofereça a reposição do Açúcar refinado 1kg a C1.', portfolio],
