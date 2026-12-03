@@ -103,29 +103,62 @@ const NEGATION = words(
 const DOUBLE_NEGATION = words('n[ãa]o (?:deix\\p{L}* de|esque[çc]\\p{L}* de|perca)')
 const CLAUSE_BREAKS = ['.', ',', ';', ':', '!', '?', '\n', '/', '—', '–']
 
+/** O trecho da frase antes de `index`, desde a última pausa (vírgula, ponto…). */
+function clauseBefore(text: string, index: number): string {
+  const before = text.slice(0, index)
+  const breakAt = Math.max(...CLAUSE_BREAKS.map((c) => before.lastIndexOf(c)))
+  return before.slice(breakAt + 1)
+}
+
 /** Ação de venda afirmativa no texto — ignora a que está sob negação no mesmo trecho. */
 export function hasSaleAction(text: string): boolean {
   for (const match of text.matchAll(SALE_ACTION_ALL)) {
-    const before = text.slice(0, match.index)
-    const breakAt = Math.max(...CLAUSE_BREAKS.map((c) => before.lastIndexOf(c)))
-    const clause = before.slice(breakAt + 1)
+    const clause = clauseBefore(text, match.index)
     if (NEGATION.test(clause) && !DOUBLE_NEGATION.test(clause)) continue
     return true
   }
   return false
 }
 // Certeza de ciclo — cliente novo nunca recebe (histórico curto)
-const CYCLE_CLAIM = words(
+const CYCLE_CLAIM_TERMS = [
+  'compra a cada \\d+ dias',
+  'ciclo de \\d+ dias',
+  'costuma comprar',
+  'sempre compra',
+  'todo m[eê]s',
+  'toda semana',
+  'rep[oõ]e a cada',
+].join('|')
+const CYCLE_CLAIM_ALL = words(CYCLE_CLAIM_TERMS, 'giu')
+// Pergunta não afirma ciclo: "pergunte o que ele costuma comprar" manda descobrir.
+// No teste do Haiku 5.5 de 02/12 era o motivo das 3 reprovações de cliente novo.
+// Só imperativo/infinitivo — "os dados confirmam que compra todo mês" é afirmação
+const ASKING = words(
   [
-    'compra a cada \\d+ dias',
-    'ciclo de \\d+ dias',
-    'costuma comprar',
-    'sempre compra',
-    'todo m[eê]s',
-    'toda semana',
-    'rep[oõ]e a cada',
+    'pergunt(?:e|ar|a)',
+    'confirm(?:e|ar)',
+    'descubr(?:a|ir)',
+    'descobrir',
+    'verifi(?:que|car)',
+    'investig(?:ue|ar)',
+    'o que',
+    'qua(?:l|is)',
+    'com que frequ[êe]ncia',
   ].join('|')
 )
+// "Não dá para afirmar que compra todo mês" é o modelo fazendo o certo
+const CYCLE_NEGATION = words(['n[ãa]o', 'nunca', 'nem', 'sem', 'nenhum\\p{L}*'].join('|'))
+
+/** Afirmação de ciclo no texto — ignora a que está numa pergunta ou sob negação no mesmo trecho. */
+export function hasCycleClaim(text: string): boolean {
+  for (const match of text.matchAll(CYCLE_CLAIM_ALL)) {
+    const clause = clauseBefore(text, match.index)
+    if (ASKING.test(clause)) continue
+    if (CYCLE_NEGATION.test(clause) && !DOUBLE_NEGATION.test(clause)) continue
+    return true
+  }
+  return false
+}
 // Janela fixa do fato orders12m ("nos últimos 12 meses"). "Há 12 meses" continua
 // cobrado: aí o 12 é uma afirmação sobre o cliente, não o nome do fato.
 const WINDOW_PHRASE = words(
@@ -357,7 +390,7 @@ export function selfCheck(text: string, facts: SelfCheckFacts): SelfCheckResult 
   for (const customer of facts.customers) {
     if (customer.status !== 'NEW') continue
     for (const sentence of aboutCustomer(customer.pseudonym)) {
-      if (CYCLE_CLAIM.test(sentence)) {
+      if (hasCycleClaim(sentence)) {
         violations.push(`certeza de ciclo para cliente novo ${customer.pseudonym}`)
         break
       }

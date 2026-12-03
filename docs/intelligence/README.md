@@ -149,8 +149,11 @@ mês" e a ficha de cada cliente). Os controles:
   os motivos eram regra, não erro do modelo: o Hoje não contava os números do
   `shortReason` que ele mesmo manda ("está no dia 45"), "R$ 15 mil" virava 15 e
   a medida tirada de parte da descrição ("Fita 10CMX20CM") caía como código
-  inventado. Texto real que cair sem motivo vira caso no
-  `self-check.corpus.test.ts`.
+  inventado. No teste do Haiku 5.5 de 02/12, as reprovações de cliente novo eram
+  o modelo mandando **perguntar** "o que ele costuma comprar": a certeza de ciclo
+  agora ignora o termo numa pergunta ou sob negação no mesmo trecho
+  (`hasCycleClaim`, como o `hasSaleAction` do bloqueado). Texto real que cair
+  sem motivo vira caso no `self-check.corpus.test.ts`.
 
 ## Rodar sem tocar no Protheus
 
