@@ -37,6 +37,7 @@ export async function sendLicenseRequestEmail(
     to,
     subject: licenseRequestSubject(req.quantity, req.companyName),
     ...renderEmail({
+      tag: 'Licenças',
       preheader: `${req.companyName} pediu ${req.quantity} ${req.quantity === 1 ? 'licença adicional' : 'licenças adicionais'}.`,
       heading: 'Pedido de licenças adicionais',
       paragraphs: ['Um administrador indicado pediu licenças adicionais no painel do Addere.'],

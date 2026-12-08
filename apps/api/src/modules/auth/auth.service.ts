@@ -6,6 +6,7 @@ import { Resend } from 'resend'
 import { escapeHtml, renderEmail } from '../../lib/email-layout'
 import { badGateway } from '../../lib/errors'
 import { captureError } from '../../lib/sentry'
+import { webUrl } from '../../lib/web-url'
 import { RESET_EMAIL_FAILED_MESSAGE, type LoginInput } from './auth.schema'
 
 const REFRESH_TOKEN_EXPIRES_DAYS = 30
@@ -72,8 +73,6 @@ export async function revokeRefreshToken(token: string): Promise<void> {
   await prisma.refreshToken.deleteMany({ where: { token } })
 }
 
-// O painel no domínio da Addere (o mesmo fallback do billing-mailer.ts)
-const WEB_URL = env.WEB_URL ?? 'https://admin.addere.com.br'
 const RESET_TOKEN_EXPIRES_HOURS = 1
 
 // Falha no envio vira erro com a mensagem de suporte. O e-mail que não existe
@@ -108,7 +107,7 @@ export async function forgotPassword(email: string): Promise<void> {
   }
 
   const resend = new Resend(env.RESEND_API_KEY)
-  const resetLink = `${WEB_URL}/resetar-senha?token=${token}`
+  const resetLink = webUrl(`/resetar-senha?token=${token}`)
 
   // O resend devolve { data, error } e NÃO lança quando a API recusa o envio
   // (domínio, chave, limite): sem olhar o `error`, a falha passava calada.
@@ -119,6 +118,7 @@ export async function forgotPassword(email: string): Promise<void> {
       to: [user.email],
       subject: 'Redefinição de senha — Addere',
       ...renderEmail({
+        tag: 'Acesso à conta',
         preheader: `Link para redefinir a sua senha do Addere, válido por ${RESET_TOKEN_EXPIRES_HOURS} hora.`,
         heading: 'Redefinição de senha',
         paragraphs: [
