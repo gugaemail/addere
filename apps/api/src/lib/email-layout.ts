@@ -1,5 +1,4 @@
 import { CONTRATADA } from '@addere/types'
-import { webUrl } from './web-url'
 
 // Layout único dos e-mails do Addere (reset de senha e Gestão Addere): HTML de
 // tabela com estilo inline, que é o que Gmail, Outlook e os webmails respeitam,
@@ -13,10 +12,12 @@ import { webUrl } from './web-url'
 //
 // O padrão da marca é o dos e-mails do site (sites/addere/email-template.html)
 // e do relatório semanal: cabeçalho azul-marinho com o símbolo e o nome, e o
-// título em branco. O símbolo é a versão para fundo escuro do topo do site,
-// servida pelo painel (apps/web/public/email/). Quem bloqueia imagem perde só
-// o símbolo: o nome Addere vem em texto ao lado, e o alt fica vazio para não
-// repetir o nome.
+// título em branco; o botão é o do site, ciano com texto azul-marinho.
+//
+// O símbolo é o logo oficial publicado no site, num quadrado branco como o
+// ícone do app: direto sobre o marinho, os braços escuros do logo somem. Quem
+// bloqueia imagem perde só o símbolo: o nome Addere vem em texto ao lado, e o
+// alt fica vazio para não repetir o nome.
 
 // Os tokens de apps/web/src/lib/brand-tokens.ts (BRAND e EMAIL_PALETTE): a API
 // não importa do web, e e-mail não lê classe Tailwind nem variável CSS
@@ -39,8 +40,11 @@ const COLORS = {
   tagBorder: '#154C79',
 } as const
 
-/** O símbolo da marca para fundo escuro, 84 px exibido em 28 (3x) */
-const LOGO_PATH = '/email/addere-marca.png'
+/**
+ * O logo oficial (sites/addere/assets/logo), já no ar no domínio do remetente.
+ * É o addere-mark.png em 180 px: 14,6 KB contra 154 KB, exibido em 28 px.
+ */
+const LOGO_URL = 'https://addere.com.br/assets/logo/apple-touch-180.png'
 
 const FONT_BODY = "Inter, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 const FONT_HEADING = "'Plus Jakarta Sans', Inter, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
@@ -114,11 +118,13 @@ function detailsHtml(rows: Array<[string, string]>): string {
 function actionHtml(action: { label: string; url: string }): string {
   const url = escapeHtml(action.url)
   // Botão "à prova de bala": a célula pintada leva a cor mesmo no Outlook, que
-  // ignora padding e border-radius no <a>
+  // ignora padding e border-radius no <a>. O do site: ciano com texto
+  // azul-marinho (texto sobre o ciano nunca é branco, pelo design system).
+  // O link de reserva fica no azul primário: ciano sobre branco não se lê.
   return (
     `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 16px;">` +
-    `<tr><td align="center" bgcolor="${COLORS.primary}" style="border-radius:10px;background:${COLORS.primary};">` +
-    `<a href="${url}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:${FONT_BODY};font-size:15px;line-height:20px;font-weight:600;color:${COLORS.white};text-decoration:none;border-radius:10px;">${escapeHtml(action.label)}</a>` +
+    `<tr><td align="center" bgcolor="${COLORS.accent}" style="border-radius:10px;background:${COLORS.accent};">` +
+    `<a href="${url}" target="_blank" style="display:inline-block;padding:14px 32px;font-family:${FONT_BODY};font-size:15px;line-height:20px;font-weight:700;letter-spacing:-0.15px;color:${COLORS.navy};text-decoration:none;border-radius:10px;">${escapeHtml(action.label)}</a>` +
     `</td></tr></table>` +
     `<p style="margin:0 0 24px;font-family:${FONT_BODY};font-size:12px;line-height:18px;color:${COLORS.muted};">` +
     `Se o botão não abrir, copie e cole este endereço no navegador:<br>` +
@@ -129,7 +135,7 @@ function actionHtml(action: { label: string; url: string }): string {
 function headerHtml(c: EmailContent): string {
   const logo =
     `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>` +
-    `<td valign="middle" width="28" style="width:28px;"><img src="${escapeHtml(webUrl(LOGO_PATH))}" width="28" height="28" alt="" style="display:block;width:28px;height:28px;border:0;outline:none;text-decoration:none;"></td>` +
+    `<td valign="middle" bgcolor="${COLORS.white}" style="padding:6px;background:${COLORS.white};border-radius:10px;"><img src="${LOGO_URL}" width="28" height="28" alt="" style="display:block;width:28px;height:28px;border:0;outline:none;text-decoration:none;"></td>` +
     `<td valign="middle" style="padding-left:12px;font-family:${FONT_HEADING};font-size:20px;line-height:28px;font-weight:800;letter-spacing:-0.4px;color:${COLORS.white};">Addere</td>` +
     `</tr></table>`
   // A legenda em caixa alta é o único uso de maiúsculas do design system

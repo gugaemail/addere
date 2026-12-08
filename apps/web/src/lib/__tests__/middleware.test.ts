@@ -31,10 +31,6 @@ describe('middleware config.matcher', () => {
     expect(matchesMiddleware('/favicon.ico')).toBe(false)
   })
 
-  it('não casa as imagens dos e-mails (o leitor de e-mail busca sem sessão)', () => {
-    expect(matchesMiddleware('/email/addere-marca.png')).toBe(false)
-  })
-
   it('casa páginas da aplicação', () => {
     expect(matchesMiddleware('/')).toBe(true)
     expect(matchesMiddleware('/login')).toBe(true)

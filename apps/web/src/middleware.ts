@@ -31,8 +31,6 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   // /api/* fica fora: essas rotas têm autenticação própria (CRON_SECRET/Bearer);
-  // o redirect para /login quebrava o Vercel Cron e o health-check.
-  // /email/* também: são as imagens dos e-mails (public/email/), que o leitor
-  // de e-mail busca sem sessão; com o redirect, o logo chegava quebrado.
-  matcher: ['/((?!api|_next/static|_next/image|favicon.ico|email/).*)'],
+  // o redirect para /login quebrava o Vercel Cron e o health-check
+  matcher: ['/((?!api|_next/static|_next/image|favicon.ico).*)'],
 }
