@@ -221,3 +221,36 @@ describe('PATCH /companies/:id/users/:userId — caminho 5', () => {
     expect(prismaMock.companyContract.updateMany).not.toHaveBeenCalled()
   })
 })
+
+// Plano 028: 'eval' é o vendedor fictício do eval; um vendedor de verdade com
+// esse código saía do teto de IA e do orçamento
+describe('código de vendedor reservado pelo sistema', () => {
+  it('criar com idVendProt eval: 400 e ninguém é criado', async () => {
+    seatsInUse(0)
+    const res = await app.inject({
+      method: 'POST',
+      url: `/companies/${COMPANY_A}/users`,
+      headers: auth('adminA'),
+      payload: { ...newSeller, idVendProt: 'eval' },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(prismaMock.user.create).not.toHaveBeenCalled()
+  })
+
+  it('editar para idVendProt eval: 400 e nada é gravado', async () => {
+    prismaMock.user.findFirst.mockResolvedValue({
+      id: TARGET,
+      role: 'SALESPERSON',
+      active: true,
+      companyId: COMPANY_A,
+    })
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/companies/${COMPANY_A}/users/${TARGET}`,
+      headers: auth('adminA'),
+      payload: { idVendProt: 'eval' },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(prismaMock.user.update).not.toHaveBeenCalled()
+  })
+})

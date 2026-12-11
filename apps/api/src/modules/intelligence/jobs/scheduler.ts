@@ -151,9 +151,12 @@ export async function tickIntelScheduler(now: Date = new Date()): Promise<void> 
         syncHour: config.syncHour,
         syncEveryHours: config.syncEveryHours,
         lastNightlyAt,
-        lastRefreshAt,
+        // O noturno sincroniza também os contratos REFRESH: conta como sync, e o
+        // REFRESH que esperou a faixa não roda logo depois dele (plano 038)
+        lastRefreshAt: latest(lastRefreshAt, lastNightlyRunAt),
       })
-      // Noturno tem prioridade; o lock em IntelJobRun impede duplicidade
+      // Noturno tem prioridade; a faixa NIGHTLY_REFRESH em IntelJobLock impede
+      // NIGHTLY e REFRESH juntos (plano 038)
       for (const job of selectJobsForTick(due, blocked)) {
         await startJobRun(company.id, job)
       }

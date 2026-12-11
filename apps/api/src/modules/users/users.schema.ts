@@ -1,10 +1,16 @@
 import { z } from 'zod'
+import { isReservedVendorCode } from '../../lib/vendor-code'
 
 // Perfil de vendedor (E10) — os mesmos campos na criação e na edição. Fora do
 // schema da criação, o Zod descartava o que o formulário mandava e o vendedor
 // nascia sem código Protheus, veículo e gerente.
 const vendorProfileFields = {
-  idVendProt: z.string().max(20).nullable().optional(),
+  idVendProt: z
+    .string()
+    .max(20)
+    .nullable()
+    .optional()
+    .refine((v) => !isReservedVendorCode(v), 'Código de vendedor reservado pelo sistema'),
   visitsPerDay: z.number().int().min(1).max(50).nullable().optional(),
   vehicle: z.enum(['CAR', 'MOTORCYCLE', 'FOOT']).nullable().optional(),
   servedCities: z.array(z.string()).optional(),

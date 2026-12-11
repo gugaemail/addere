@@ -14,6 +14,8 @@ const PERMISSIONS_BY_SUB: Record<string, string[]> = {
   'admin-a': ['intel.admin'],
   'manager-a': ['intel.manager'],
   'sales-a': [],
+  // Só o teste do limite de /losses: o contador é por usuário (plano 028)
+  'manager-rl': ['intel.manager'],
 }
 
 let app: FastifyInstance
@@ -28,6 +30,7 @@ beforeAll(async () => {
     'admin-a': sign('admin-a', 'ADMIN'),
     'manager-a': sign('manager-a', 'ADMIN'),
     'sales-a': sign('sales-a', 'SALESPERSON'),
+    'manager-rl': sign('manager-rl', 'ADMIN'),
   }
 })
 
@@ -107,6 +110,20 @@ describe('GET /intel/manager/losses', () => {
       headers: auth('manager-a'),
     })
     expect(other.statusCode).toBe(403)
+  })
+
+  it('cada pergunta é uma geração: 6 por minuto por usuário, a 7ª dá 429 (plano 028)', async () => {
+    const statuses: number[] = []
+    for (let i = 0; i < 7; i++) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/intel/manager/losses?baselineMonths=${(i % 3) + 1}`,
+        headers: auth('manager-rl'),
+      })
+      statuses.push(res.statusCode)
+    }
+    expect(statuses.slice(0, 6).every((status) => status === 200)).toBe(true)
+    expect(statuses[6]).toBe(429)
   })
 
   it('gerente que vende consulta as próprias perdas pelo código dele', async () => {

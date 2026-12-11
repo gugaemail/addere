@@ -106,6 +106,21 @@ describe('PATCH /users/:id', () => {
     expect(data).toMatchObject({ name: 'Ana Nova', visitsPerDay: 10, servedCities: ['Campinas'] })
   })
 
+  it('código de vendedor reservado pelo sistema: 400 e nada é gravado (plano 028)', async () => {
+    targetInCompany(COMPANY_A)
+    prismaMock.user.findFirst.mockResolvedValue({ id: TARGET, companyId: COMPANY_A })
+
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/users/${TARGET}`,
+      headers: auth('admin-a'),
+      payload: { idVendProt: 'eval' },
+    })
+
+    expect(res.statusCode).toBe(400)
+    expect(prismaMock.user.update).not.toHaveBeenCalled()
+  })
+
   it('ADMIN não edita usuário de outra empresa', async () => {
     targetInCompany(COMPANY_B)
     const res = await app.inject({
@@ -399,6 +414,19 @@ describe('POST /users', () => {
       url: '/users',
       headers: auth('admin-a'),
       payload: { ...sellerBody, vehicle: 'BIKE' },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(prismaMock.user.create).not.toHaveBeenCalled()
+  })
+
+  // Plano 028: 'eval' e '*' são do motor; um vendedor com eles saía do teto de IA
+  it.each(['eval', '*', ' eval '])('código de vendedor reservado (%j): 400', async (code) => {
+    emailFree()
+    const res = await app.inject({
+      method: 'POST',
+      url: '/users',
+      headers: auth('admin-a'),
+      payload: { ...sellerBody, idVendProt: code },
     })
     expect(res.statusCode).toBe(400)
     expect(prismaMock.user.create).not.toHaveBeenCalled()

@@ -239,17 +239,23 @@ botão, e o custo entra no mês da empresa como `eval`.
 
 ## Retenção e LGPD (D4, §2.13)
 
-| Dado                           | Prazo                        | Onde              |
-| ------------------------------ | ---------------------------- | ----------------- |
-| Cache de texto do LLM          | 24 h                         | `IntelLlmCache`   |
-| Registro de chamadas do agente | 90 dias (sem texto/cliente)  | `IntelLlmCall`    |
-| Briefings e mensagens geradas  | `retentionDays` (padrão 365) | `CustomerMessage` |
-| Coordenadas de GPS das visitas | 90 dias, depois zeradas      | `Visit.lat/lng`   |
+| Dado                           | Prazo                                      | Onde              |
+| ------------------------------ | ------------------------------------------ | ----------------- |
+| Cache de texto do LLM          | 24 h                                       | `IntelLlmCache`   |
+| Registro de chamadas do agente | 90 dias (sem texto/cliente)                | `IntelLlmCall`    |
+| Briefings e mensagens geradas  | `retentionDays` (padrão 365)               | `CustomerMessage` |
+| Coordenadas de GPS das visitas | 90 dias, depois zeradas                    | `Visit.lat/lng`   |
+| Log de integração do Protheus  | 90 dias                                    | `ProtheusLog`     |
+| Execuções de job               | 180 dias (a mais recente de cada job fica) | `IntelJobRun`     |
 
-Quem aplica é o job `PURGE`, dentro do `nightly`. O prazo de retenção é editável
-por empresa na aba Inteligência. Para empresa bloqueada por atraso (plano 017),
-o `nightly` para, mas o `PURGE` continua, uma vez por dia: o expurgo das
-coordenadas de GPS em 90 dias não depende de a empresa estar em dia.
+Para empresa ativa com a Inteligência ligada, quem aplica é o job `PURGE`, dentro
+do `nightly`. Para as demais (Inteligência desligada ou empresa desativada), e
+para os logs do Protheus e as execuções de job de todas as empresas, quem aplica
+é o expurgo diário de `apps/api/src/modules/ops/retention.ts` (plano 031), que
+roda no boot da API e a cada 24 h, sem depender de flag. O prazo de retenção é
+editável por empresa na aba Inteligência. Para empresa bloqueada por atraso
+(plano 017), o `nightly` para, mas o `PURGE` continua, uma vez por dia: o expurgo
+das coordenadas de GPS em 90 dias não depende de a empresa estar em dia.
 
 Pseudonimização: o `agent/pseudonymizer.ts` troca nome e código do cliente por um
 apelido estável **antes** de montar o prompt, e o texto é reidratado com o nome

@@ -11,7 +11,12 @@ const captureGoalsMock = vi.fn()
 vi.mock('../../sync/goals.service', () => ({
   captureGoals: (...args: unknown[]) => captureGoalsMock(...args),
 }))
-vi.mock('../run-job', () => ({ updateRunMetadata: vi.fn(async () => undefined) }))
+vi.mock('../run-job', () => ({
+  updateRunMetadata: vi.fn(async () => undefined),
+  // Batimento da trava (plano 038)
+  extendLock: vi.fn(async () => undefined),
+  LOCK_MINUTES: { NIGHTLY: 60, REFRESH: 60 },
+}))
 
 import { prismaMock, resetPrismaMock } from '../../../../test-utils/prisma-mock'
 import { refreshHandler } from '../refresh'

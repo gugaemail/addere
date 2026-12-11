@@ -112,6 +112,7 @@ model Company {
   syncCursors           IntelSyncCursor[]
   intelGoalSnapshots    GoalSnapshot[]
   intelJobRuns          IntelJobRun[]
+  intelJobLocks         IntelJobLock[]
   customerSignals       CustomerSignal[]
   visitPlans            VisitPlan[]
   visits                Visit[]
@@ -800,6 +801,23 @@ model IntelJobRun {
 
   @@index([companyId, job, startedAt])
   @@map("intel_job_runs")
+}
+
+/// Trava dos jobs da Inteligência (plano 038): uma linha por empresa e faixa.
+/// NIGHTLY e REFRESH dividem a faixa "NIGHTLY_REFRESH" (sincronizam os mesmos
+/// contratos); os outros jobs usam o próprio nome (o backfill, SYNC, inclusive).
+/// A troca de dona é compare-and-swap.
+model IntelJobLock {
+  companyId   String
+  lane        String
+  runId       String?
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, lane])
+  @@map("intel_job_locks")
 }
 
 // ═════════════════════════════════════════

@@ -73,6 +73,9 @@ export async function vendorDailyCap(companyId: string, vendorCode: string): Pro
 // O % do orçamento é recalculado no máximo a cada minuto por empresa: soma o
 // mês inteiro e consulta a PTAX, caro demais para cada geração
 const BUDGET_TTL_MS = 60_000
+// Perto do fim do orçamento o minuto de cache deixava passar do limite (plano 028)
+const BUDGET_TTL_NEAR_LIMIT_MS = 5_000
+const BUDGET_NEAR_LIMIT_PCT = 90
 const budgetCache = new Map<string, { at: number; pct: number | null }>()
 // Aviso já tratado neste processo (o dedupeKey no banco garante o "uma vez só")
 const alerted = new Set<string>()
@@ -95,7 +98,11 @@ export async function monthlyBudgetPct(
   if (budget.tokens === null && budget.brl === null) return null
   const key = `${companyId}|${budget.tokens}|${budget.brl}`
   const cached = budgetCache.get(key)
-  if (cached && now.getTime() - cached.at < BUDGET_TTL_MS) return cached.pct
+  const ttl =
+    cached && cached.pct !== null && cached.pct >= BUDGET_NEAR_LIMIT_PCT
+      ? BUDGET_TTL_NEAR_LIMIT_MS
+      : BUDGET_TTL_MS
+  if (cached && now.getTime() - cached.at < ttl) return cached.pct
 
   const usage = await companyMonthUsage(companyId, now)
   const pct = budgetUsedPct(usage, budget)

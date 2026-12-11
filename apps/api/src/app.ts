@@ -34,6 +34,7 @@ import contractCancelRoutes from './modules/billing/contract-cancel.routes'
 import invoicesRoutes from './modules/billing/invoices.routes'
 import { initApplyDueTermsTicker } from './modules/billing/jobs/apply-due-terms'
 import { initBillingScheduler } from './modules/billing/jobs/billing-scheduler'
+import { initRetentionTicker } from './modules/ops/retention'
 import { authenticate } from './middleware/authenticate'
 import { env } from './lib/env'
 import { registerErrorHandling } from './lib/error-handler'
@@ -151,6 +152,14 @@ export async function buildApp(): Promise<FastifyInstance> {
     } catch (err) {
       captureError(err, { module: 'apply-due-terms' })
       app.log.error({ err }, '[apply-due-terms] ticker não iniciou neste boot')
+    }
+    // Expurgo global e diário (plano 031): logs do Protheus, execuções de job e
+    // visitas das empresas que o PURGE da Inteligência não alcança
+    try {
+      initRetentionTicker()
+    } catch (err) {
+      captureError(err, { module: 'retention' })
+      app.log.error({ err }, '[retention] ticker não iniciou neste boot')
     }
   })
 
