@@ -1,10 +1,11 @@
 // Linha de uma visita no histórico da equipe (Equipe em campo). Mesma regra do
 // app (apps/mobile/src/utils/visitHistory.ts).
 import type { ContactChannel, VisitHistoryItemDto } from '@addere/types'
+import { SAO_PAULO_TZ } from '@addere/types'
 
 function timeInSaoPaulo(iso: string): string {
   return new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Sao_Paulo',
+    timeZone: SAO_PAULO_TZ,
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(iso))

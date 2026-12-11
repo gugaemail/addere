@@ -42,9 +42,9 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // /api/* fica fora: essas rotas têm autenticação própria (CRON_SECRET/Bearer);
-  // o redirect para /login quebrava o Vercel Cron e o health-check. Fica fora
-  // também o túnel do Sentry (`/monitoring`), que sem sessão era redirecionado
-  // e perdia o erro.
+  // /api/* fica fora: hoje só o health-check, que não tem sessão (o cron do
+  // relatório do piloto foi para a API no plano 040); o redirect para /login o
+  // quebrava. Fica fora também o túnel do Sentry (`/monitoring`), que sem
+  // sessão era redirecionado e perdia o erro.
   matcher: ['/((?!api|monitoring|_next/static|_next/image|favicon.ico).*)'],
 }

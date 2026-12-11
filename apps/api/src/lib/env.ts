@@ -45,6 +45,9 @@ const envSchema = z.object({
   // manda lembretes. Desligado por padrão. Em produção, só liga depois do
   // primeiro contrato aceito; no staging, só de propósito, para teste.
   BILLING_JOBS_ENABLED: z.enum(['true', 'false']).default('false'),
+  // Relatório semanal do piloto (plano 040): segunda-feira, a partir das 05:00
+  // de São Paulo, para os ADMIN das empresas com piloto ACTIVE. Desligado por padrão.
+  PILOT_WEEKLY_REPORT_ENABLED: z.enum(['true', 'false']).default('false'),
 })
 
 export type Env = z.infer<typeof envSchema>

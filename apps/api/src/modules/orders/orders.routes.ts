@@ -1,7 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { authenticate, requirePermission } from '../../middleware/authenticate'
 import { requireCompany } from '../../middleware/require-company'
-import { unprocessable, AppError } from '../../lib/errors'
+import { toPublicIntegrationError } from '../../lib/public-error'
 import { createOrderSchema, updateOrderSchema } from './orders.schema'
 import {
   listOrders,
@@ -17,11 +17,12 @@ import { orderOwnerIds, resolveViewerScope } from '../users/data-scope'
 import { syncOrderToProtheus, consultOrderStatus } from '../sync/sync.service'
 import { notFound } from '../../lib/errors'
 
-// O módulo de sync ainda lança Error puro — até a migração dele, os erros de
-// integração viram 422 aqui em vez de caírem como 500 no handler global
+// O módulo de sync ainda lança Error puro — os erros de integração viram 422
+// aqui (o app trata 5xx como "enfileira e reenvia"), com a mensagem pública:
+// status e detalhe curto do ERP, sem a URL do Protheus; erro do Prisma vai ao
+// handler global (500 genérico + log) — plano 032
 function toUnprocessable(err: unknown): never {
-  if (err instanceof AppError) throw err
-  throw unprocessable((err as Error).message)
+  throw toPublicIntegrationError(err)
 }
 
 // Leituras: o vendedor vê os próprios pedidos; o gerente, os da equipe; o

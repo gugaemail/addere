@@ -1,6 +1,7 @@
 import { decryptCredential } from '../../lib/protheus-crypto'
 import { unprocessable } from '../../lib/errors'
 import type { CompanyCredentials } from './protheus.client'
+import { zonedParts } from '@addere/types'
 
 /**
  * Converte um valor de campo para string, retornando fallback se nulo/indefinido.
@@ -47,11 +48,24 @@ export function parseProtheusDate(value: unknown): Date | null {
   return isNaN(d.getTime()) ? null : d
 }
 
+// Lê o fuso do processo (UTC no Render). Para o 'hoje' de um instante, use `formatDateDDMMYYYYSaoPaulo`.
 export function formatDateDDMMYYYY(date: Date): string {
   const dd = String(date.getDate()).padStart(2, '0')
   const mm = String(date.getMonth() + 1).padStart(2, '0')
   const yyyy = date.getFullYear()
   return `${dd}/${mm}/${yyyy}`
+}
+
+/**
+ * Dia de São Paulo de um instante, em dd/mm/aaaa (C5_EMISSAO). O servidor
+ * roda em UTC: com os getters locais, um pedido das 21h às 23h59 de Brasília
+ * saía com a data de amanhã (plano 022). Não use com datas civis de
+ * parseProtheusDate (meia-noite UTC): para elas, formatDateDDMMYYYY.
+ */
+export function formatDateDDMMYYYYSaoPaulo(date: Date): string {
+  const p = zonedParts(date)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(p.day)}/${pad(p.month)}/${p.year}`
 }
 
 export function buildPhone(ddd: string, tel: string): string | null {

@@ -1,6 +1,6 @@
 // Payload de gravação de pedido no Protheus (C5/C6): o mesmo builder do envio
 // real e do dry-run. Caracterização do comportamento (plano 025, passo 1).
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { AppError } from '../../../lib/errors'
 import { buildOrderPayload, type OrderWithRelations } from '../order-payload'
 
@@ -97,5 +97,24 @@ describe('buildOrderPayload', () => {
     expect(() => buildOrderPayload(makeOrder({ user: { idVendProt: null } }))).toThrow(
       /Vendedor sem código Protheus/
     )
+  })
+})
+
+// C5_EMISSAO sai com o dia de São Paulo, não com o do relógio do processo
+// (UTC no Render): pedido das 21h às 23h59 entrava com a data de amanhã (plano 022).
+describe('buildOrderPayload — C5_EMISSAO no dia de São Paulo', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('pedido das 23h30 do último dia do mês sai com o dia de São Paulo', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-11-30T23:30:00-03:00'))
+    expect(header(makeOrder({ emissao: null })).C5_EMISSAO).toBe('30/11/2026')
+  })
+
+  it('emissão explícita usa o dia de São Paulo do instante', () => {
+    const emissao = new Date('2026-12-10T22:00:00-03:00')
+    expect(header(makeOrder({ emissao })).C5_EMISSAO).toBe('10/12/2026')
   })
 })

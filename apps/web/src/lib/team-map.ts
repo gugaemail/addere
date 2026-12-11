@@ -3,6 +3,7 @@
 // dos limites e o HTML dos pinos são testáveis sem DOM.
 import type { CustomerStatus, TeamMapSellerDto, TeamMapStopDto } from '@addere/types'
 import { BRAND, STATUS } from './brand-tokens'
+import { SAO_PAULO_TZ } from '@addere/types'
 
 /** [[sul, oeste], [norte, leste]] — o que o Leaflet aceita em fitBounds. */
 export type LatLngBoundsTuple = [[number, number], [number, number]]
@@ -94,7 +95,7 @@ export function checkInTimeLabel(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
   return new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Sao_Paulo',
+    timeZone: SAO_PAULO_TZ,
     hour: '2-digit',
     minute: '2-digit',
   }).format(d)

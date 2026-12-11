@@ -2,7 +2,7 @@
 // motor/plano (registrados por E5/E6) + expurgo LGPD. Erros de passo não
 // interrompem os demais; qualquer erro deixa o run em ERROR com o resumo.
 import { prisma } from '@addere/db'
-import type { IntelJob } from '@addere/types'
+import { zonedParts, type IntelJob } from '@addere/types'
 import { unprocessable } from '../../../lib/errors'
 import { captureError } from '../../../lib/sentry'
 import { engineShareAlarm } from '../agent/call-stats'
@@ -21,11 +21,7 @@ interface StepResult {
 }
 
 function isSundaySaoPaulo(date: Date): boolean {
-  return (
-    new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', weekday: 'short' }).format(
-      date
-    ) === 'Sun'
-  )
+  return zonedParts(date).weekday === 0
 }
 
 export async function nightlyHandler(companyId: string, runId: string): Promise<void> {

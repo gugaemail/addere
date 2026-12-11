@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+import { SAO_PAULO_TZ } from '@addere/types'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -14,7 +15,7 @@ export function formatCurrency(value: string | number) {
 
 // Todos os clientes estão no Brasil: data com hora é exibida no horário de
 // Brasília, não no fuso de quem abre o painel.
-const BRAZIL_TIME_ZONE = 'America/Sao_Paulo'
+const BRAZIL_TIME_ZONE = SAO_PAULO_TZ
 
 // Dia civil sem hora: a chave 'YYYY-MM-DD' ou a meia-noite UTC exata com que o
 // Prisma devolve um @db.Date (e com que o painel grava um <input type="date">).

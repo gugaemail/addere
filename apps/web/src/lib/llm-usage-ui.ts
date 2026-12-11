@@ -1,4 +1,5 @@
 import {
+  SAO_PAULO_TZ,
   LLM_MODEL_OPTIONS,
   type LlmCost,
   type LlmEvalResult,
@@ -67,7 +68,7 @@ export function rateLabel(rate: UsdBrlRateDto): string {
     maximumFractionDigits: 4,
   })
   const day = rate.quotedAt
-    ? new Date(rate.quotedAt).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+    ? new Date(rate.quotedAt).toLocaleDateString('pt-BR', { timeZone: SAO_PAULO_TZ })
     : null
   return day ? `PTAX de ${day}: R$ ${value}` : `PTAX: R$ ${value}`
 }

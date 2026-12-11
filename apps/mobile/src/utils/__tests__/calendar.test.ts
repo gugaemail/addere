@@ -1,4 +1,4 @@
-import { addDays, dayLabel, mondayOf, saoPauloYmd, weekdayOf } from '../calendar'
+import { addDays, dayLabel, mondayOf, sameSaoPauloDay, saoPauloYmd, weekdayOf } from '../calendar'
 
 describe('calendar (fuso de São Paulo)', () => {
   it('saoPauloYmd usa o dia civil de SP, não o UTC', () => {
@@ -27,5 +27,20 @@ describe('calendar (fuso de São Paulo)', () => {
   it('dayLabel abrevia o dia da semana em PT', () => {
     expect(dayLabel('2026-09-14')).toBe('Seg 14/09')
     expect(dayLabel('2026-09-19')).toBe('Sáb 19/09')
+  })
+
+  // 👍/👎 do plano (plano 037): avaliado às 22h30 de São Paulo, o dia gravado
+  // em UTC já era o seguinte, e o app escondia os botões até as 21h
+  it('sameSaoPauloDay compara o dia de São Paulo, não o UTC', () => {
+    expect(
+      sameSaoPauloDay('2026-12-11T01:30:00.000Z', new Date('2026-12-11T13:00:00Z'))
+    ).toBe(false)
+    expect(sameSaoPauloDay('2026-12-11T13:00:00.000Z', new Date('2026-12-12T01:00:00Z'))).toBe(
+      true
+    )
+  })
+
+  it('sameSaoPauloDay recusa valor gravado inválido', () => {
+    expect(sameSaoPauloDay('lixo', new Date('2026-12-11T13:00:00Z'))).toBe(false)
   })
 })

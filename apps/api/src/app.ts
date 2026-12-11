@@ -35,9 +35,11 @@ import invoicesRoutes from './modules/billing/invoices.routes'
 import { initApplyDueTermsTicker } from './modules/billing/jobs/apply-due-terms'
 import { initBillingScheduler } from './modules/billing/jobs/billing-scheduler'
 import { initRetentionTicker } from './modules/ops/retention'
+import { initPilotReportScheduler } from './modules/pilot/pilot-report-scheduler'
 import { authenticate } from './middleware/authenticate'
 import { env } from './lib/env'
 import { registerErrorHandling } from './lib/error-handler'
+import { redactQuery } from './lib/log-redact'
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -65,6 +67,18 @@ export async function buildApp(): Promise<FastifyInstance> {
         : false,
     logger: {
       level: env.NODE_ENV === 'production' ? 'info' : 'debug',
+      // Os mesmos campos do serializador padrão do Fastify 5, com a query sem
+      // os valores: a busca de clientes levava CPF/CNPJ ao log (plano 032)
+      serializers: {
+        req: (req) => ({
+          method: req.method,
+          url: redactQuery(req.url),
+          version: req.headers?.['accept-version'] as string | undefined,
+          host: req.host,
+          remoteAddress: req.ip,
+          remotePort: req.socket?.remotePort,
+        }),
+      },
     },
   })
 
@@ -154,6 +168,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     registerIntelJobHandlers()
     initIntelScheduler()
     initBillingScheduler()
+    // Relatório semanal do piloto (plano 040): saiu do cron da Vercel
+    initPilotReportScheduler()
     // Termos com "vale a partir de" no futuro mudam a Inteligência na data
     // (plano 014). O 016 absorve este ticker no agendador de cobrança.
     try {

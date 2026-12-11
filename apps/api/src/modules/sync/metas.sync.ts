@@ -3,6 +3,7 @@ import { protheusPost } from './protheus.client'
 import { unprocessable } from '../../lib/errors'
 import { logProtheusCall } from './protheus-logger'
 import { getCredentials, toStr } from './utils'
+import { goalPeriods } from '../intelligence/sync/goals.service'
 
 export async function fetchMetaVendedor(userId: string, companyId: string) {
   const [user, company] = await Promise.all([
@@ -14,8 +15,9 @@ export async function fetchMetaVendedor(userId: string, companyId: string) {
   if (!company.apiMetaVend) throw unprocessable('URL apiMetaVend não configurada')
 
   const creds = getCredentials(company)
-  const now = new Date()
-  const anomes = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`
+  // Mês de São Paulo: com os getters do processo (UTC), depois das 21h do último
+  // dia do mês pedia a meta de um mês que ainda não começou (plano 022)
+  const [anomes] = goalPeriods()
   const t0 = Date.now()
 
   try {

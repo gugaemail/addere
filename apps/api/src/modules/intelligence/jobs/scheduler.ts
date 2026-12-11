@@ -3,7 +3,7 @@
 // Padrão do painel (initSchedulers do auto-sync); sem cron externo — o
 // keep-alive do Render é pré-requisito operacional do noturno.
 import { prisma } from '@addere/db'
-import type { IntelJob } from '@addere/types'
+import { zonedParts, type IntelJob } from '@addere/types'
 import { env } from '../../../lib/env'
 import { captureError } from '../../../lib/sentry'
 import { mergeIntelligenceConfig } from '../admin/config.routes'
@@ -14,19 +14,10 @@ const HOUR_MS = 3_600_000
 
 // ─── Helpers puros (testáveis com relógio mockado) ───
 
-const SP_FMT = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Sao_Paulo',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  hourCycle: 'h23',
-})
-
 function spParts(date: Date): { dayKey: string; hour: number } {
-  const parts = SP_FMT.formatToParts(date)
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
-  return { dayKey: `${get('year')}${get('month')}${get('day')}`, hour: Number(get('hour')) }
+  const p = zonedParts(date) // São Paulo (plano 037)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return { dayKey: `${p.year}${pad(p.month)}${pad(p.day)}`, hour: p.hour }
 }
 
 export interface DueInput {

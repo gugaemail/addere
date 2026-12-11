@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs'
 import { randomUUID } from 'crypto'
 import { Resend } from 'resend'
 import { escapeHtml, renderEmail } from '../../lib/email-layout'
-import { badGateway } from '../../lib/errors'
+import { AppError, badGateway, badRequest } from '../../lib/errors'
 import { captureError } from '../../lib/sentry'
 import { RESET_EMAIL_FAILED_MESSAGE, type LoginInput } from './auth.schema'
 
@@ -22,7 +22,7 @@ export async function loginUser(input: LoginInput) {
   const passwordToCompare = user?.password ?? DUMMY_HASH
   const passwordValid = await bcrypt.compare(input.password, passwordToCompare)
 
-  if (!user || !passwordValid) throw new Error('Credenciais inválidas')
+  if (!user || !passwordValid) throw new AppError(401, 'Credenciais inválidas')
 
   return user
 }
@@ -44,11 +44,11 @@ export async function rotateRefreshToken(oldToken: string) {
   })
 
   if (!existing || existing.expiresAt < new Date()) {
-    throw new Error('Refresh token inválido ou expirado')
+    throw new AppError(401, 'Refresh token inválido ou expirado')
   }
 
   if (!existing.user.active) {
-    throw new Error('Usuário inativo')
+    throw new AppError(401, 'Usuário inativo')
   }
 
   // Rotação atômica: invalida o token antigo e emite um novo na mesma transação
@@ -147,7 +147,7 @@ export async function resetPassword(token: string, newPassword: string): Promise
   })
 
   if (!resetToken || resetToken.usedAt || resetToken.expiresAt < new Date()) {
-    throw new Error('Token inválido ou expirado')
+    throw badRequest('Token inválido ou expirado')
   }
 
   const hashedPassword = await bcrypt.hash(newPassword, 12)
