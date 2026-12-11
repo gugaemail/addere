@@ -148,7 +148,8 @@ async function deactivateMissingProducts(companyId: string, codes: string[]) {
 /**
  * `full` força a carga completa (INTERV = 0) — é o "Sincronizar Produtos" do
  * painel. Sem ele vale o INTERV da agenda, que é o do auto-sync: incremental
- * só traz o que mudou nos últimos N minutos.
+ * só traz o que mudou nos últimos N minutos. `interv` é o INTERV calculado pelo
+ * auto-sync (âncora no último sync bom, plano 029) e vence o da agenda.
  *
  * `prune` é a recarga do catálogo: carga completa e, no fim, desativa
  * (active = false) todo produto da empresa que não veio. Nada é apagado — os
@@ -158,7 +159,7 @@ async function deactivateMissingProducts(companyId: string, codes: string[]) {
 export async function syncProducts(
   companyId: string,
   operationLabel = 'syncProducts',
-  opts: { full?: boolean; prune?: boolean } = {}
+  opts: { full?: boolean; prune?: boolean; interv?: number } = {}
 ) {
   const company = await prisma.company.findUniqueOrThrow({
     where: { id: companyId },
@@ -175,7 +176,7 @@ export async function syncProducts(
   const filial = branch.idProtheus
   const creds = getCredentials(company)
   const schedule = (company.syncSchedule as SyncSchedule | null) ?? DEFAULT_SYNC_SCHEDULE
-  const INTERV = opts.full || opts.prune ? 0 : (schedule.products.interv ?? 0)
+  const INTERV = opts.full || opts.prune ? 0 : (opts.interv ?? schedule.products?.interv ?? 0)
   const t0 = Date.now()
 
   try {
@@ -274,7 +275,12 @@ export async function syncProducts(
       durationMs: Date.now() - t0,
       recordsSynced: synced,
       totalRecords: total,
-      ...(deactivated !== undefined ? { metadata: { deactivated } } : {}),
+      // complete: execução com erro de gravação não serve de âncora do INTERV
+      metadata: {
+        interv: INTERV,
+        complete: errors.length === 0,
+        ...(deactivated !== undefined ? { deactivated } : {}),
+      },
     })
 
     return { synced, total, errors, ...(deactivated !== undefined ? { deactivated } : {}) }

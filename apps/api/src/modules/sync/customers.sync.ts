@@ -146,6 +146,8 @@ export async function syncCustomers(
       durationMs: Date.now() - t0,
       recordsSynced: synced,
       totalRecords: totalRecords || totalFetched,
+      // complete: execução com erro de gravação não serve de âncora do INTERV
+      metadata: { interv: INTERV, complete: errors.length === 0 },
     })
 
     return { synced, total: totalRecords || totalFetched, errors }

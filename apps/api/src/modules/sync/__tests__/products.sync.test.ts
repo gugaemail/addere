@@ -237,6 +237,20 @@ describe('syncProducts — manual (full)', () => {
   })
 })
 
+describe('syncProducts — INTERV do auto-sync (plano 029)', () => {
+  it('o INTERV calculado pelo agendador vence o da agenda', async () => {
+    companyWithInterv(10)
+    await syncProducts('c1', 'autoSyncProducts', { interv: 47 })
+    expect(sentBody.INTERV).toBe(47)
+  })
+
+  it('full continua sendo a carga completa mesmo com interv', async () => {
+    companyWithInterv(10)
+    await syncProducts('c1', 'syncProducts', { full: true, interv: 47 })
+    expect(sentBody.INTERV).toBe(0)
+  })
+})
+
 describe('syncProducts — filial do Protheus (plano 029)', () => {
   it('usa a regra única: a filial ativa com código mais antiga', async () => {
     companyWithInterv(0)
