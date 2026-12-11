@@ -4,6 +4,7 @@ import * as Sentry from '@sentry/react-native'
 import { isCompanyBlockedError } from '@addere/types'
 import { getApiErrorMessage } from '../lib/errors'
 import { queryClient } from '../lib/query-client'
+import { useAuthStore } from '../store/auth.store'
 import { selectOwnQueue, useSyncStore } from '../store/syncStore'
 import { pilotTracker } from './pilotTracking'
 import { syncHandlers } from './syncHandlers'
@@ -172,6 +173,19 @@ async function processItem(item: SyncQueueItem): Promise<ItemOutcome> {
   }
 }
 
+const isSendable = (item: SyncQueueItem) =>
+  item.status === 'pending' || (item.status === 'error' && item.attempts < item.maxAttempts)
+
+/**
+ * A fila só anda com a sessão do dono (plano 030): a API grava cada envio em
+ * nome do token de quem está logado. Sem sessão hidratada, sem token ou com
+ * outro usuário, um pedido de A seria gravado em nome de B.
+ */
+function hasSessionOf(ownerId: string | null): boolean {
+  const { hydrated, accessToken, user } = useAuthStore.getState()
+  return hydrated && !!accessToken && !!user && user.id === ownerId
+}
+
 export async function processSyncQueue(): Promise<void> {
   const state = useSyncStore.getState()
 
@@ -179,24 +193,41 @@ export async function processSyncQueue(): Promise<void> {
   // Guarda de reentrância: tudo entre este check e setIsSyncing(true) é síncrono,
   // então chamadas concorrentes (AppState + NetInfo + interval) não passam juntas
   if (state.isSyncing) return
+  if (!hasSessionOf(state.ownerId)) return
 
   // Só os itens do usuário logado: a API grava o pedido em nome de quem envia
-  const items = selectOwnQueue(state).filter(
-    (item) =>
-      item.status === 'pending' || (item.status === 'error' && item.attempts < item.maxAttempts)
-  )
+  const items = selectOwnQueue(state).filter(isSendable)
 
   if (items.length === 0) return
 
+  const ownerAtStart = state.ownerId
   state.setIsSyncing(true)
 
+  // Relê a fila antes de cada envio: o flush pode levar minutos (backoff de
+  // até 30s por item) e, nesse meio, a sessão trocar ou o item ser
+  // descartado, reenviado ou enviado por outro caminho
+  const current = (id: string): SyncQueueItem | 'stop' | null => {
+    const now = useSyncStore.getState()
+    if (now.ownerId !== ownerAtStart || !hasSessionOf(now.ownerId)) return 'stop'
+    const item = now.queue.find((i) => i.id === id)
+    if (!item || !isSendable(item)) return null
+    // Resultado de visita que ainda não chegou ao servidor: fica para o
+    // próximo flush, sem mudar de status nem gastar tentativa
+    if (blockedByPendingVisit(item, now.queue)) return null
+    return item
+  }
+
   try {
-    for (const item of items) {
-      // Resultado de visita que ainda não chegou ao servidor: fica para o
-      // próximo flush, sem mudar de status nem gastar tentativa
-      if (blockedByPendingVisit(item, useSyncStore.getState().queue)) continue
-      const delay = getSyncDelay(item.attempts)
+    for (const { id } of items) {
+      const before = current(id)
+      if (before === 'stop') break
+      if (!before) continue
+      const delay = getSyncDelay(before.attempts)
       if (delay > 0) await sleep(delay)
+      // De novo depois da espera: é o estado da hora do envio que vale
+      const item = current(id)
+      if (item === 'stop') break
+      if (!item) continue
       // Empresa suspensa: os outros itens dariam o mesmo 403 — para aqui
       if ((await processItem(item)) === 'company-blocked') break
     }

@@ -17,6 +17,16 @@ jest.mock('../../lib/api', () => ({
 jest.mock('../../lib/query-client', () => ({
   queryClient: { invalidateQueries: jest.fn() },
 }))
+// A fila só anda com a sessão do dono (plano 030): o syncEngine lê a sessão
+// do auth.store. O mock evita carregar axios, SecureStore e env no teste.
+const mockSession: {
+  hydrated: boolean
+  accessToken: string | null
+  user: { id: string } | null
+} = { hydrated: true, accessToken: 'token', user: { id: 'u1' } }
+jest.mock('../../store/auth.store', () => ({
+  useAuthStore: { getState: () => mockSession },
+}))
 // isConnected pode vir null quando o NetInfo não consegue determinar o estado
 type NetInfoListener = (state: { isConnected: boolean | null }) => void
 const mockNetInfoAddEventListener = jest.fn((_cb: NetInfoListener): (() => void) => jest.fn())
@@ -40,8 +50,10 @@ const mockPatch = api.patch as jest.Mock
 const validPayload = { customerId: 'c1', branchId: 'b1', items: [{ productId: 'p1', quantity: 1 }] }
 
 function resetStore(overrides = {}) {
+  Object.assign(mockSession, { hydrated: true, accessToken: 'token', user: { id: 'u1' } })
   useSyncStore.setState({
     queue: [],
+    ownerId: 'u1',
     isSyncing: false,
     lastSyncAt: null,
     networkAvailable: true,
@@ -361,6 +373,61 @@ describe('empresa suspensa (COMPANY_BLOCKED)', () => {
     mockPost.mockResolvedValueOnce({ data: { id: 'order-1' } })
     await processSyncQueue()
     expect(useSyncStore.getState().queue.find((q) => q.id === id)?.status).toBe('synced')
+  })
+})
+
+// Plano 030: a fila só anda com a sessão do dono
+describe('sessão da fila', () => {
+  it('sessão ainda não hidratada: nenhum envio', async () => {
+    mockSession.hydrated = false
+    useSyncStore.getState().enqueue('order', validPayload)
+    await processSyncQueue()
+    expect(mockPost).not.toHaveBeenCalled()
+    expect(useSyncStore.getState().isSyncing).toBe(false)
+  })
+
+  it('sem token ou com outro usuário logado: nenhum envio', async () => {
+    useSyncStore.getState().enqueue('order', validPayload)
+    mockSession.accessToken = null
+    await processSyncQueue()
+    mockSession.accessToken = 'token'
+    mockSession.user = { id: 'u2' }
+    await processSyncQueue()
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('dono trocado no meio do flush: o segundo item não sai com o token do outro', async () => {
+    mockPost.mockImplementationOnce(async () => {
+      // Logout de A e login de B enquanto o primeiro envio estava no ar
+      mockSession.user = { id: 'u2' }
+      useSyncStore.getState().setOwner('u2')
+      return { data: {} }
+    })
+    useSyncStore.getState().enqueue('order', { ...validPayload, customerId: 'first' })
+    const second = useSyncStore
+      .getState()
+      .enqueue('order', { ...validPayload, customerId: 'second' })
+
+    await processSyncQueue()
+
+    expect(mockPost).toHaveBeenCalledTimes(1)
+    expect(useSyncStore.getState().queue.find((i) => i.id === second)?.status).toBe('pending')
+    expect(useSyncStore.getState().isSyncing).toBe(false)
+  })
+
+  it('item descartado no meio do flush não é enviado', async () => {
+    let secondId = ''
+    mockPost.mockImplementationOnce(async () => {
+      useSyncStore.getState().discardItem(secondId)
+      return { data: {} }
+    })
+    useSyncStore.getState().enqueue('order', { ...validPayload, customerId: 'first' })
+    secondId = useSyncStore.getState().enqueue('order', { ...validPayload, customerId: 'second' })
+
+    await processSyncQueue()
+
+    expect(mockPost).toHaveBeenCalledTimes(1)
+    expect(mockPost.mock.calls[0][1]).toMatchObject({ customerId: 'first' })
   })
 })
 

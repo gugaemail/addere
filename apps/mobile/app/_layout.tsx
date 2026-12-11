@@ -65,11 +65,14 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   }, [hydrated, accessToken, refreshCompanyConfig])
 
   // O listener de NetInfo vive dentro do startSyncListener — um segundo listener
-  // aqui competia escrevendo networkAvailable sem disparar o processamento da fila
+  // aqui competia escrevendo networkAvailable sem disparar o processamento da fila.
+  // Só liga depois da hidratação (plano 030): o primeiro evento do NetInfo
+  // disparava a fila com o token ainda nulo
   useEffect(() => {
+    if (!hydrated) return
     const cleanup = startSyncListener()
     return cleanup
-  }, [])
+  }, [hydrated])
 
   useEffect(() => {
     pilotTracker.track({ type: 'SESSION_STARTED' })
