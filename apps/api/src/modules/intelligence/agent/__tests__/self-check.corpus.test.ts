@@ -222,15 +222,39 @@ describe('corpus do self-check — tem de passar', () => {
   })
 })
 
-// O furo do plano 043 existe na regra de hoje: os três passam com ±1
+// Plano 043: com a regra ligada, o corpus inteiro vale, mais os casos novos
+describe('com inteiros exatos (plano 043)', () => {
+  const strict = { strictIntegers: true }
+
+  it.each([...MUST_FAIL, ...MUST_FAIL_STRICT])('reprova: %s', (_label, text, facts, expected) => {
+    const result = selfCheck(text, facts, strict)
+    expect(result.ok, `deveria reprovar: "${text}"`).toBe(false)
+    expect(result.violations.some((v) => v.includes(expected)), result.violations.join(' | ')).toBe(
+      true
+    )
+  })
+
+  it.each([...MUST_PASS, ...MUST_PASS_STRICT])('passa: %s', (_label, text, facts) => {
+    expect(selfCheck(text, facts, strict).violations, `deveria passar: "${text}"`).toEqual([])
+  })
+})
+
+// Desligada, nada muda: o furo do plano 043 continua lá (os três passam com ±1)
 describe('regra antiga (flag desligada)', () => {
   it.each(MUST_FAIL_STRICT)('passa com ±1: %s', (_label, text, facts) => {
-    expect(selfCheck(text, facts).ok).toBe(true)
+    expect(selfCheck(text, facts, { strictIntegers: false }).ok).toBe(true)
   })
 
   it.each(MUST_PASS_STRICT)('passa: %s', (_label, text, facts) => {
-    expect(selfCheck(text, facts).violations).toEqual([])
+    expect(selfCheck(text, facts, { strictIntegers: false }).violations).toEqual([])
   })
+
+  it.each(MUST_FAIL_STRICT)(
+    'sem opção, vale a flag do ambiente (desligada): %s',
+    (_label, text, facts) => {
+      expect(selfCheck(text, facts).ok).toBe(true)
+    }
+  )
 })
 
 describe('mensagem para o cliente (customerFacingViolations)', () => {
