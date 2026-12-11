@@ -9,6 +9,7 @@ export * from './intelligence'
 export * from './billing'
 export * from './contract-template'
 export * from './reais-por-extenso'
+export * from './sao-paulo'
 import type { PendingDocumentRef } from './contract-template'
 
 // ─── Auth ──────────────────────────────────────────────────────────────────
