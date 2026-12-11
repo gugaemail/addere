@@ -76,7 +76,8 @@ describe('runEval (plano 012)', () => {
       promptVersion: 'abcd1234',
     })
     for (const call of generateMock.mock.calls) {
-      expect(call[0]).toMatchObject({ cache: false, vendorCode: 'eval' })
+      // A isenção do teto e do orçamento é a flag (plano 028); o código só separa o custo
+      expect(call[0]).toMatchObject({ cache: false, vendorCode: 'eval', evalRun: true })
       expect(call[0].validate).toBeTypeOf('function')
     }
     expect(generateMock.mock.calls.map((c) => c[0].kind)).toEqual([

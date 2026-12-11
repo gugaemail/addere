@@ -152,6 +152,8 @@ async function runCase(
     system,
     selfCheckFacts: selfCheckFactsFor(facts),
     cache: false,
+    // A isenção do teto e do orçamento é a flag; o vendorCode só separa o custo
+    evalRun: true,
     model,
   }
   if (expected.kind === 'message') {
