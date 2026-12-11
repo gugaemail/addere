@@ -367,6 +367,8 @@ export interface CreateOrderInput {
   mennota?: string
   notes?: string
   items: CreateOrderItemInput[]
+  // Id gerado no app por pedido (plano 026): o reenvio devolve o pedido existente
+  clientRequestId?: string
 }
 
 export interface UpdateOrderInput {
