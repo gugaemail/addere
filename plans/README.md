@@ -1,6 +1,10 @@
 # Planos de implementação
 
-Gerados pela skill improve em 2026-10-06, contra o commit `6a440c8`.
+Gerados pela skill improve:
+
+- em 2026-10-06, contra o commit `6a440c8`: planos 001 a 018, nas fases 1 a 6;
+- em 2026-12-11, contra `38ad87e` (`origin/staging`): planos 019 a 048, na
+  **Fase 7**. A fase 7 vem logo depois da fase 6, mais abaixo.
 
 Tema comum: fechar o ciclo entre **o que o motor mandou fazer** e **o que
 aconteceu de verdade**. Hoje o Addere planeja bem e mede mal — o dado da
@@ -458,6 +462,190 @@ Configurações, o que fica falso com o 014. A correção foi publicada com o 01
 - Dinheiro na tela: os formatadores que já existem. Dinheiro dentro de texto com hash
   (contrato, aditivo, declaração do pedido de licenças): só o `formatBrl` sem `Intl`.
 
+### Fase 7 — correções da auditoria de 11/12/2026
+
+A auditoria cobriu a API, o painel, o app e a infraestrutura, contra `38ad87e`
+(`origin/staging`). A base estava verde: type-check limpo, 1706 testes na API,
+311 no web e 263 no mobile. Os 30 planos (019 a 048) corrigem o que os testes
+não pegam: dinheiro e pedido, permissões, sync com o Protheus, fila do app,
+custo de IA e infraestrutura.
+
+#### Pergunta de partida: "isso vai afetar outro cliente?"
+
+- **Todo plano da série tem a seção "Impacto nos clientes"**, que diz:
+  - quem muda e o que fica igual;
+  - a compatibilidade com o app antigo e com a fila já gravada nos aparelhos;
+  - a ordem de publicação;
+  - como reverter.
+- **O plano 019 vem primeiro.** Ele cria o `npm run impact:check -w @addere/api`,
+  só de leitura, que roda no Shell do Render e imprime, empresa por empresa, os
+  números de que cada plano depende, com `OK` ou `ATENÇÃO`.
+  - Antes de publicar a API de um plano, rode
+    `npm run impact:check -w @addere/api -- --section <NNN>` e cole a saída
+    no PR.
+- **Pré-checagem que bloqueia a publicação.** Não publique com `ATENÇÃO` sem
+  combinar com o cliente:
+  - **024:** vendedor sem código Protheus deixa de ver a carteira da empresa
+    inteira;
+  - **029:** empresa com mais de uma filial com código pode passar a ler
+    estoque e preço de outra filial;
+  - **035:** endpoint do Protheus sem IP público, ou que não resolve.
+- **Pré-checagem que só informa** (ATENÇÃO não bloqueia):
+  - **021:** lista os pedidos já gravados com preço corrompido, para revisar
+    com cada cliente. O plano não conserta o passado;
+  - **022:** pedidos no último dia do mês que já foram para o Protheus com o
+    mês seguinte;
+  - **023:** empresas com mais de um ADMIN e vendedores que já têm chave de
+    administrador;
+  - **025:** timeouts do envio ao Protheus;
+  - **026:** pedidos duplicados que já existem;
+  - **027:** quem está perto dos tetos de carga;
+  - **028:** códigos de vendedor `eval` ou `*`;
+  - **031:** volume de log a expurgar.
+
+#### Ordem de execução e status
+
+**Onda 0 — pré-requisito**
+
+| Plano | Título | Prior. | Esforço | Risco | Depende de | Toca o app | Migration | Status |
+|---|---|---|---|---|---|---|---|---|
+| 019 | Impacto por empresa: script só de leitura para o Shell do Render | P1 | S | LOW | — | não | não | TODO |
+
+**Onda 1 — dinheiro, pedido, segurança e custo (P1)**
+
+| Plano | Título | Prior. | Esforço | Risco | Depende de | Toca o app | Migration | Status |
+|---|---|---|---|---|---|---|---|---|
+| 020 | Dependências sem vulnerabilidade crítica (mesma major) | P1 | S | LOW | — (sozinho e primeiro) | não | não | TODO |
+| 021 | O carrinho grava o preço, a quantidade e o desconto que o vendedor vê | P1 | S | LOW | — | **sim**, OTA | não | TODO |
+| 022 | Pedido entra no Protheus com a data de São Paulo; meta pede o mês de SP | P1 | S | LOW | — | não | não | TODO |
+| 023 | Só o SUPERADMIN mexe em administrador; vendedor não herda poder de ADMIN | P1 | M | HIGH | — | não (painel sim) | não | TODO |
+| 024 | Cada vendedor vê só a própria carteira e os pedidos que pode ver | P1 | S | LOW | 019 | não | não | TODO |
+| 025 | Pedido aceito pelo Protheus nunca volta a PENDING (e o envio ganha testes) | P1 | M | MED | — | não (painel sim) | não | TODO |
+| 026 | Pedido reenviado pela fila do app não é criado duas vezes | P1 | M | MED | — | **sim**, OTA | **sim** | TODO |
+| 027 | Carga do Protheus cortada no teto falha alto | P1 | M | MED | 019 | não | não | TODO |
+| 028 | A IA respeita o teto e o orçamento; o eval fica com a Addere | P1 | M | LOW | 019 | não | não | TODO |
+| 029 | Sync de produtos e clientes não perde alteração | P1 | M | MED | 027, 019 | não | não | TODO |
+| 035 | O servidor só chama o Protheus em endereço público | P1 | M | MED | 019 | não | não | TODO |
+| 048 | Monitor de disponibilidade, com o mês fechado por escrito | P1 | S | LOW | decisão do usuário | não | não | TODO |
+
+**Onda 2 — P2**
+
+| Plano | Título | Prior. | Esforço | Risco | Depende de | Toca o app | Migration | Status |
+|---|---|---|---|---|---|---|---|---|
+| 030 | Nada se perde nem fica preso na fila do app | P2 | M | MED | 026 | **sim**, OTA | não | TODO |
+| 031 | Nada fica guardado além do prazo (logs, jobs, visitas) | P2 | S | LOW | — | não | não | TODO |
+| 032 | Erro interno fica no log, não na tela | P2 | M | LOW | 019 (melhor depois do 024) | não | não | TODO |
+| 033 | Tirar o `/help` e o `/uploads`, que ninguém chama | P2 | S | LOW | decisão do usuário | não | não | TODO |
+| 034 | A CI aplica as migrations num Postgres de verdade | P2 | M | LOW | — | não | não | TODO |
+| 036 | A busca do app funciona sem sinal; nada some depois do 500º | P2 | M | MED | 030 | **sim**, OTA (API antes) | não | TODO |
+
+**Onda 3 — P3**
+
+| Plano | Título | Prior. | Esforço | Risco | Depende de | Toca o app | Migration | Status |
+|---|---|---|---|---|---|---|---|---|
+| 037 | Um "hoje" de São Paulo só, na API, no painel e no app | P3 | M | LOW | 022 | **sim**, OTA | não | TODO |
+| 038 | Motor sem N+1, e jobs da Inteligência que não se atropelam | P3 | M | MED | — | não | **sim** | TODO |
+| 039 | Um deploy por commit, migration num lugar só, fontes no repositório | P3 | S | MED | 034; decisão do usuário | não | não | TODO |
+| 040 | Métricas e relatório do piloto saem do painel e vão para a API | P3 | M | MED | 032 | não | **sim** | TODO |
+| 041 | Painel no React 19.1.0, um React só no monorepo | P3 | M | MED | 040 | só `metro.config.js` | não | TODO |
+| 042 | Prisma 5 → 6, com estudo do 7 | P3 | M | MED | 034 (recomendado) | não | não | TODO |
+| 043 | O self-check cobra exatidão de contagens, dias e posições | P3 | S | MED | 019 | não | não | TODO |
+| 044 | Refresh token do painel só no cookie; script só com nonce | P3 | M | MED | — | não | não | TODO |
+| 045 | Índices para a carteira do vendedor e as vendas por data | P3 | S | LOW | 034 (recomendado) | não | **sim** | TODO |
+| 047 | Testes do painel: refresh de sessão e um hook | P3 | M | LOW | — | não | não | TODO |
+| 046 | Formatação igual em qualquer máquina; artefatos velhos fora do lint | P3 | S | LOW | **o último da série** | não | não | TODO |
+
+#### Publicação do app
+
+- **O 021 é urgente.** O bug mexe no preço gravado, então ele sai no primeiro
+  OTA possível. Ele não depende de API nova.
+- **026, 030, 036 e 037** podem ir juntos num OTA seguinte. Antes do OTA, a API
+  do 026 (com a migration) e a do 036 precisam estar no ar.
+- **Os campos novos do app são opcionais.** App antigo e item já na fila
+  continuam funcionando.
+
+#### Notas de dependência
+
+- **019:** vem antes de **publicar** a API de qualquer plano da série. Não
+  impede escrever o código.
+  - O 027 e o 029 estendem seções do script do 019, no passo 0 de cada um.
+  - O 035 reusa o `ip-class.ts` que o 019 cria.
+- **020:** vai sozinho e primeiro. A suíte verde de hoje é a rede de
+  segurança dele. Se o 033 entrar antes, o `@fastify/static` sai e não precisa
+  subir de major.
+- **027 → 029:** mesmos arquivos de sync (`fetchPaginated`, log).
+- **026 → 030 → 036:** os três mexem no `syncHandlers` e no `startSyncListener`.
+- **022 → 037:** o 037 absorve o formatador de São Paulo que o 022 cria.
+- **032 → 040 → 041:**
+  - o 032 fecha o cron do painel enquanto ele existe;
+  - o 040 tira o piloto e o `@react-email` do painel;
+  - o 041 sobe o React.
+- **034 antes de 039, 042 e 045:** são os planos que dependem de migration
+  validada na CI.
+- **023 e 024:** mesma área (`users/`, `data-scope.ts`). Se o mesmo executor
+  fizer os dois, o 023 vem primeiro.
+- **046 por último:** formata cerca de 130 arquivos e conflita com qualquer
+  branch aberta.
+- **Migrations em 026, 038, 040 e 045.** Cada uma vai em commit separado,
+  validada num Postgres descartável na porta 5433 ou acima. A 5432 é de outro
+  projeto: não derrubar.
+
+#### Decisões e ações que só o usuário toma
+
+- **033:**
+  - remover o `/help` (o plano) ou ligar a Central de Ajuda no app e no painel
+    (outro plano);
+  - confirmar o apagamento dos 3 arquivos do módulo. É regra do repositório.
+- **039:**
+  - Auto-Deploy do Render em **Off** nos dois serviços, **antes** do merge;
+  - conferir a `DATABASE_URL_DIRECT` nos dois serviços;
+  - depois, apagar do GitHub os segredos com a URL do banco.
+- **046:**
+  - confirmar o apagamento dos artefatos de build antigos;
+  - rodar só com as outras branches mergeadas.
+- **048:**
+  - escolher o serviço do monitor (recomendado: Sentry Uptime, a cada 1 min)
+    e quem cria os monitores;
+  - confirmar a remoção do `keep-alive.yml`.
+  - **É o mais urgente da lista:** o contrato pede semanas de medição antes da
+    primeira assinatura.
+- **024 e 029:** combinar com cada cliente que a pré-checagem marcar com
+  `ATENÇÃO`, antes do deploy.
+- **032:** conferir no painel da Vercel se o `CRON_SECRET` existe em
+  Production, sem copiar o valor. Se não existir, o relatório semanal dos
+  pilotos já está parado hoje.
+- **Fora de qualquer plano:** rotacionar no Neon a senha do banco que aparece
+  em texto puro no `.claude/settings.json` (7 entradas em 11/12/2026; o
+  arquivo está fora do git). Depois, trocar as entradas por padrões sem
+  credencial.
+
+#### Desdobramentos registrados nos planos, ainda sem plano próprio
+
+- **030:**
+  - API devolver o `clientId` que prevaleceu quando junta dois check-ins do
+    mesmo dia. Hoje o resultado da segunda visita ainda se perde nesse caso;
+  - "Refazer pedido" com o formulário preenchido a partir do item recusado.
+- **036:** catálogo inteiro disponível sem sinal exige trocar o cache por
+  `expo-sqlite`. É o mesmo backlog da fila.
+- **037:** funções da cobrança com UTC−3 fixo, de propósito. Revisar se o
+  horário de verão voltar.
+- **024:** texto da tela vazia de Clientes para vendedor sem código. Precisa
+  de OTA.
+- **032:** o app deslogar só com 401/403 no refresh, e não com qualquer
+  resposta do servidor. Precisa de OTA.
+- **031:** reduzir o que se guarda da resposta do ERP no `ProtheusLog`.
+- **033:** a tabela `help_reports` pode sair numa limpeza futura, com
+  migration.
+
+#### Direção do produto, sem plano (não são correções)
+
+- **Feriados no motor:** `engine/business-days.ts:1` diz "Feriados = backlog".
+  Hoje sai plano do dia em feriado, e os dias úteis da meta ficam errados.
+- **Exportação dos dados da empresa:** o contrato promete a cópia em 15 dias
+  depois do encerramento, e hoje isso é feito à mão.
+- **Central de Ajuda no app e no painel:** é a alternativa ao 033. A API e a
+  tabela existem; falta tela.
+
 ### O que funciona antes do build
 
 As partes de painel da fase 2 entram em produção junto com a API, sem esperar o
@@ -619,15 +807,9 @@ Registradas em 15/10/2026, durante o planejamento da Fase 6. Ainda sem plano esc
 
 **Achados colaterais:**
 
-- **Bug em produção: o "Novo usuário" do painel descarta os campos de vendedor.**
-  - O que se perde: código do vendedor, veículo, cidades, gerente e tom.
-  - Causa: o `createUserSchema` (`apps/api/src/modules/users/users.schema.ts`) não declara esses
-    campos, e o zod os remove.
-  - Junto disso, existem dois `createUser` divergentes: bcrypt 10 contra 12, e a validação de
-    gerente só num deles.
-  - O hook `useCreateUser` está morto.
-  - Unificar os dois caminhos resolve tudo. O 015 põe a trava de licenças nos dois, sem
-    unificar.
+- **Bug em produção: o "Novo usuário" do painel descartava os campos de vendedor — corrigido em
+  28/10/2026** (`932ee69`). Os dois `createUser` divergentes (bcrypt 10 contra 12) continuam; o
+  plano 023 unifica.
 - **E-mails do Resend falham calados — corrigido em 15/10/2026** na branch
   `fix/recuperacao-senha-resend`. A recuperação de senha passa a responder 502 com "entre em
   contato com o suporte" quando o envio falha, e o app mostra essa mensagem (OTA depois da API).
@@ -637,15 +819,16 @@ Registradas em 15/10/2026, durante o planejamento da Fase 6. Ainda sem plano esc
   Brasília. O piloto, que mostrava o início, o fim e a legenda do gráfico um dia antes, passou a
   usá-lo.
 - **`listCompanies` devolve a linha inteira da empresa**, inclusive o `passProtheus`
-  criptografado. O 013 não copia o padrão (usa `select`), mas a rota antiga continua assim.
-- **Segurança: um ADMIN do cliente cria e altera outros ADMINs pela API.** No painel (`/users`) ele
-  leva 403, mas `POST` e `PATCH /companies/:id/users` (`requireCompanyScope`, desde `1a52ac8`)
-  aceitam `role: 'ADMIN'` e deixam um ADMIN desativar, rebaixar ou trocar e-mail e senha de outro,
-  inclusive do administrador indicado do contrato. Nenhuma tela usa essas rotas. O 014 relê o
-  papel no aceite como defesa; travar as rotas fica para a segunda etapa.
-- **Segurança: credencial do banco em texto puro.** O `.claude/settings.json` do monorepo (fora
-  do git) guarda, na allowlist de permissões, connection strings do Neon com a senha em texto
-  puro. Rotacionar a senha no Neon e trocar essas entradas por padrões sem credencial.
+  criptografado. Continua aberto, com prioridade baixa: a rota é só do SUPERADMIN. O 032 trata o
+  vazamento por mensagem de erro; este fica para quando alguém mexer na rota.
+- **Segurança: um ADMIN do cliente cria e altera outros ADMINs — vai para o plano 023.** Correção
+  da anotação antiga: o painel (`/users`) **não** dá 403; ele mostra Editar, Copiar e Desativar em
+  todas as linhas, inclusive nas de ADMIN. Além das rotas `/companies/:id/users`, as rotas
+  `/users` também deixam (só barram a promoção a ADMIN), e o "Copiar" não confere nada.
+- **Segurança: credencial do banco em texto puro — continua aberta.** O `.claude/settings.json`
+  do monorepo (fora do git) guarda, na allowlist de permissões, connection strings do Neon com a
+  senha em texto puro (7 entradas em 11/12). Rotacionar a senha no Neon e trocar essas entradas
+  por padrões sem credencial. Só o dono da conta faz.
 
 ## Achados considerados e descartados
 
@@ -672,3 +855,22 @@ Registradas em 15/10/2026, durante o planejamento da Fase 6. Ainda sem plano esc
   impede, então na sexta o gerente vê o plano montado na quinta): é
   comportamento conhecido e defensável — com um dia útil restante não há semana
   para planejar. Fica registrado para não ser reauditado como bug.
+
+Da auditoria de 11/12/2026:
+
+- **Cache do app vazando entre usuários no mesmo aparelho**: não vaza. O login e o logout chamam
+  `queryClient.clear()`.
+- **Dois envios da fila offline ao mesmo tempo**: não acontece. A trava `isSyncing` é síncrona e
+  segura a segunda chamada.
+- **Deploy da API sem esperar a CI**: resolvido em 02/12 no painel do Render. O que sobra (Node 20
+  no `deploy-api.yml`, Auto-Deploy) está no 039.
+- **`@fastify/static` 11** (a correção da vulnerabilidade é a major nova): dispensado se o 033
+  remover o módulo `/help`, que é o único usuário.
+- **zod 4, Next 16, majors do expo-router e do sharp**: fora do 020. Dão trabalho de migração sem
+  vulnerabilidade crítica por trás; entram quando houver motivo próprio.
+- **Índice parcial para a trava de jobs (038)**: rejeitado. O Prisma 5 não o representa, e a
+  checagem de divergência do 034 acusaria para sempre, e a próxima migration gerada traria um
+  `DROP INDEX` silencioso. Ficou a tabela `intel_job_locks`.
+- **Cabeçalho `X-Addere-Client: web` no lugar do refresh no corpo (044)**: rejeitado. Sendo
+  opcional, um script injetado faria o refresh sem ele e receberia o token do mesmo jeito. Ficou
+  o `Origin`, atrás de uma flag.
