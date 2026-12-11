@@ -53,6 +53,7 @@ const COMPANY_SELECT = {
   intelligenceEnabled: true,
   llmModel: true,
   syncSchedule: true,
+  syncConfig: true,
   fieldConfig: true,
   apiToken: true,
   apiPord: true,
@@ -125,6 +126,29 @@ function resolveSchedule(raw: Prisma.JsonValue): SyncSchedule {
     products: { ...DEFAULT_SYNC_SCHEDULE.products, ...(s?.products ?? {}) },
     customers: { ...DEFAULT_SYNC_SCHEDULE.customers, ...(s?.customers ?? {}) },
   }
+}
+
+/** O objeto do Json, ou {} quando não é objeto */
+function jsonObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+}
+
+// Só os números de paginação do syncConfig.sqlApi (o resto do Json não é impresso)
+function sqlApiOverrides(syncConfig: Prisma.JsonValue): {
+  pageSize?: number
+  text: string
+} {
+  const cfg = jsonObject(jsonObject(syncConfig).sqlApi)
+  const num = (v: unknown) => (typeof v === 'number' ? v : undefined)
+  const pageSize = num(cfg.pageSize)
+  const maxRows = num(cfg.maxRows)
+  const parts = [
+    pageSize !== undefined ? `pageSize=${pageSize}` : null,
+    maxRows !== undefined ? `maxRows=${maxRows}` : null,
+  ].filter((x): x is string => x !== null)
+  return { pageSize, text: parts.length > 0 ? parts.join(', ') : 'padrão' }
 }
 
 // ─── Seções ──────────────────────────────────────────────────────────────────
@@ -312,7 +336,10 @@ async function section027(company: CompanyRow): Promise<Report> {
       where: { companyId: company.id, startedAt: { gte: daysAgo(60) } },
       select: { job: true, metadata: true },
     }),
-    prisma.product.count({ where: { companyId: company.id, active: true } }),
+    prisma.product.findMany({
+      where: { companyId: company.id, active: true },
+      select: { ufPrices: true },
+    }),
   ])
   const maxByJob = new Map<string, number>()
   for (const run of runs) {
@@ -321,13 +348,32 @@ async function section027(company: CompanyRow): Promise<Report> {
   }
   const maxRows = Math.max(0, ...maxByJob.values())
   const perJob = [...maxByJob.entries()].map(([job, rows]) => `${job}=${rows}`).join(', ')
+  // A apiPord manda um registro por produto e UF: é isso que bate no teto REST
+  const apiPordRecords = products.reduce(
+    (sum, p) => sum + 1 + Object.keys(jsonObject(p.ufPrices)).length,
+    0
+  )
+  // Com pageSize < 25, as 2000 páginas do adapter cortam antes das 50 mil linhas
+  const sqlApi = sqlApiOverrides(company.syncConfig)
   const problems: string[] = []
   if (maxRows >= 40_000) problems.push(`${maxRows} linhas SQL numa execução (teto 50 mil)`)
-  if (products >= 20_000) problems.push(`${products} produtos ativos (teto REST 25 mil registros)`)
+  if (products.length >= 20_000) {
+    problems.push(`${products.length} produtos ativos (teto REST 25 mil registros)`)
+  }
+  if (apiPordRecords >= 90_000) {
+    problems.push(`${apiPordRecords} registros estimados da apiPord: PARADA do plano 027`)
+  } else if (apiPordRecords >= 20_000) {
+    problems.push(`${apiPordRecords} registros estimados da apiPord`)
+  }
+  if (sqlApi.pageSize !== undefined && sqlApi.pageSize < 25) {
+    problems.push(`sqlApi.pageSize=${sqlApi.pageSize} corta antes das 50 mil linhas`)
+  }
   return {
     lines: [
       `maior número de linhas por job em 60 dias: ${perJob || 'nenhum job'}`,
-      `produtos ativos: ${products}`,
+      `produtos ativos: ${products.length}`,
+      `registros estimados da apiPord (teto): ${apiPordRecords}`,
+      `syncConfig.sqlApi: ${sqlApi.text}`,
     ],
     attention:
       problems.length > 0
