@@ -53,7 +53,16 @@ export async function buildApp(): Promise<FastifyInstance> {
     // Sem isto, atrás do proxy todos os clientes tendem a dividir um balde só
     // (10 logins por minuto para o país inteiro); com isto, cada cliente tem o
     // seu. O código dos limitadores não muda.
-    trustProxy: env.TRUST_PROXY_HOPS,
+    //
+    // Função, e não o número: desde o 5.12.1 o Fastify recusa o número de
+    // saltos ("falha fechado"), porque num servidor exposto direto o cliente
+    // forjaria os saltos. No Render a API só recebe tráfego pelo proxy dele,
+    // então confiar nos N saltos mais próximos continua seguro — e esta função
+    // é exatamente o que o proxy-addr fazia com o número.
+    trustProxy:
+      env.TRUST_PROXY_HOPS > 0
+        ? (_address: string, hop: number) => hop < env.TRUST_PROXY_HOPS
+        : false,
     logger: {
       level: env.NODE_ENV === 'production' ? 'info' : 'debug',
     },
