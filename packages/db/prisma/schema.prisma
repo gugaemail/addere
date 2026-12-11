@@ -323,6 +323,8 @@ model Customer {
   @@unique([companyId, document])
   @@index([companyId, active])
   @@index([companyId, name])
+  // Carteira do vendedor: app, plano do dia, perdas e lista do celular (plano 045)
+  @@index([companyId, vendorCode])
   @@map("customers")
 }
 
@@ -722,6 +724,8 @@ model SalesItem {
   @@id([companyId, orderRef, itemSeq, productCode])
   @@index([companyId, customerCode, loja, date])
   @@index([companyId, vendorCode, date])
+  // Vendas do período da equipe toda: gerente e deleteMany do sync (plano 045)
+  @@index([companyId, date])
   @@map("intel_sales_items")
 }
 
