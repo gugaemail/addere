@@ -31,7 +31,7 @@ async function syncReference(companyId: string, cfg: RefSyncConfig) {
   const t0 = Date.now()
 
   try {
-    const { records, totalRecords, totalFetched } = await fetchPaginated<RefData>({
+    const { records, totalRecords, totalFetched, truncated } = await fetchPaginated<RefData>({
       companyId,
       url,
       creds,
@@ -42,6 +42,11 @@ async function syncReference(companyId: string, cfg: RefSyncConfig) {
         return { protheusCode, nome: toStr(raw[cfg.nameField], protheusCode) }
       },
     })
+    if (truncated) {
+      throw unprocessable(
+        `A ${cfg.endpointKey} passou de ${totalFetched} registros sem terminar — nada foi gravado.`
+      )
+    }
 
     const { synced, errors } = await upsertChunked(
       records,

@@ -13,6 +13,7 @@ import {
 import { escapeHtml, renderEmail, type RenderedEmail } from '../../lib/email-layout'
 import { env } from '../../lib/env'
 import { captureError } from '../../lib/sentry'
+import { webUrl } from '../../lib/web-url'
 import { isUniqueViolation } from './billing-events'
 
 // Envio de e-mail da Gestão Addere (plano 014), no padrão do reset de senha
@@ -36,15 +37,8 @@ export interface BillingEmail extends RenderedEmail {
   subject: string
 }
 
-// O painel no domínio da Addere: link com o mesmo domínio do remetente pesa a
-// favor nos filtros de spam, e o *.vercel.app pesa contra
-const FALLBACK_WEB_URL = 'https://admin.addere.com.br' // o mesmo do auth.service.ts
-
-/** URL do painel com o caminho: WEB_URL do ambiente, com o mesmo fallback do reset de senha */
-export function webUrl(path: string): string {
-  const base = (env.WEB_URL ?? FALLBACK_WEB_URL).replace(/\/+$/, '')
-  return `${base}${path.startsWith('/') ? path : `/${path}`}`
-}
+// Os modelos de e-mail importam daqui (contract-email, license-request-email...)
+export { webUrl }
 
 /**
  * Um destinatário por chamada (ninguém vê o endereço de ninguém). Devolve se o
@@ -337,6 +331,7 @@ export function dueReminderEmail(companyName: string, invoice: DueReminderInvoic
   return {
     subject: `Fatura do Addere vence em ${due}`,
     ...renderEmail({
+      tag: 'Fatura',
       preheader: `Fatura ${number}, de ${competence}, no valor de ${total}, com vencimento em ${due}.`,
       heading: `Sua fatura do Addere vence em ${due}`,
       paragraphs: [
@@ -364,6 +359,7 @@ export function documentPendingReminderEmail(
   return {
     subject: `Lembrete: ${label} do Addere aguardando seu aceite`,
     ...renderEmail({
+      tag: 'Contrato',
       preheader: `O ${label} da sua empresa continua aguardando o seu aceite no painel do Addere.`,
       heading: `${label} aguardando seu aceite`,
       paragraphs: [
@@ -408,6 +404,7 @@ export function buildSuspensionNoticeEmail(
   return {
     subject: `Aviso de suspensão do Addere — fatura nº ${number}`,
     ...renderEmail({
+      tag: 'Fatura em aberto',
       preheader: `Se a fatura nº ${number} não for paga, o acesso ao Addere será suspenso em ${planned}.`,
       heading: `Aviso de suspensão do acesso em ${planned}`,
       paragraphs: [
@@ -431,6 +428,7 @@ export function buildSuspensionReminderEmail(
   return {
     subject: `Lembrete: o acesso ao Addere será suspenso em ${planned}`,
     ...renderEmail({
+      tag: 'Fatura em aberto',
       preheader: `A fatura nº ${invoiceNumberLabel(invoice.number)} continua em aberto. Suspensão prevista para ${planned}.`,
       heading: `O acesso ao Addere será suspenso em ${planned}`,
       paragraphs: [
@@ -454,6 +452,7 @@ export function buildAccessReleasedEmail(
   return {
     subject: `Acesso ao Addere liberado até ${untilLabel}`,
     ...renderEmail({
+      tag: 'Acesso',
       preheader: `O acesso da ${companyName} ao Addere está liberado até ${untilLabel}.`,
       heading: `Acesso liberado até ${untilLabel}`,
       paragraphs: [

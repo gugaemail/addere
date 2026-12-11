@@ -2,7 +2,8 @@ import { protheusPost, CompanyCredentials } from './protheus.client'
 import { toNum } from './utils'
 
 const PAGE_SIZE = 50
-const MAX_PAGES = 500 // segurança contra loop infinito
+// Teto de 100 mil registros: passou disso, o sync recusa (plano 027)
+const MAX_PAGES = 2000
 
 export interface PaginatedFetchOptions<T> {
   companyId: string
@@ -14,24 +15,31 @@ export interface PaginatedFetchOptions<T> {
   bodyExtra?: Record<string, unknown>
   /** Converte um registro bruto; retorna null para descartar */
   mapRecord: (raw: Record<string, unknown>) => T | null
+  /** Só para teste; padrão MAX_PAGES */
+  maxPages?: number
 }
 
 /**
  * Loop de paginação padrão das APIs Protheus: deslocamento 1-based,
  * total em paginas.total, encerra na última página ou ao atingir o total.
  * Única implementação — antes havia quatro cópias deste loop.
+ *
+ * `truncated` diz que o laço parou no teto de páginas com a fonte ainda
+ * mandando registros: quem grava em substituição não pode gravar a parte.
  */
 export async function fetchPaginated<T>(opts: PaginatedFetchOptions<T>): Promise<{
   records: T[]
   totalRecords: number
   totalFetched: number
+  truncated: boolean
 }> {
   const records: T[] = []
   let totalRecords = 0
   let totalFetched = 0
   let deslocamento = 1
+  const maxPages = opts.maxPages ?? MAX_PAGES
 
-  while (deslocamento <= MAX_PAGES) {
+  while (deslocamento <= maxPages) {
     const body = { limite: PAGE_SIZE, deslocamento, INTERV: 0, ...opts.bodyExtra }
     const raw = (await protheusPost(opts.companyId, opts.url, body, opts.creds)) as Record<
       string,
@@ -56,6 +64,8 @@ export async function fetchPaginated<T>(opts: PaginatedFetchOptions<T>): Promise
     if (list.length < PAGE_SIZE) break
     deslocamento += 1
   }
+  // Todos os break vêm antes do incremento: só passa do teto quem saiu pelo while
+  const truncated = deslocamento > maxPages
 
-  return { records, totalRecords, totalFetched }
+  return { records, totalRecords, totalFetched, truncated }
 }

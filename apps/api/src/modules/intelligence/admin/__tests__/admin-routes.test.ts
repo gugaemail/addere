@@ -414,7 +414,8 @@ describe('rotas de jobs', () => {
       payload: { job: 'nightly' },
     })
     expect(first.statusCode).toBe(202)
-    expect(first.json().runId).toBe('run-1')
+    // Plano 038: o id da execução nasce antes da trava e vai no create
+    expect(first.json().runId).toBe(prismaMock.intelJobRun.create.mock.calls[0][0].data.id)
 
     prismaMock.intelJobRun.findFirst.mockResolvedValue({ id: 'run-1' })
     const second = await app.inject({
@@ -468,7 +469,7 @@ describe('POST /intel/admin/queries/:name/backfill (E4)', () => {
       payload: {},
     })
     expect(first.statusCode).toBe(202)
-    expect(first.json().runId).toBe('run-bf')
+    expect(first.json().runId).toBe(prismaMock.intelJobRun.create.mock.calls[0][0].data.id)
     // Job SYNC com lock folgado e metadata de progresso
     expect(prismaMock.intelJobRun.create).toHaveBeenCalledWith(
       expect.objectContaining({

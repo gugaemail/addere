@@ -30,6 +30,7 @@ import {
 import { applyTable, toggleSort, type SortConfig } from '@/lib/table'
 import { profileLabel } from '@/lib/user-profile'
 import { isCompanyless, managerOptions, scopeUsersToCompany } from '@/lib/user-scope'
+import { userRowActions } from '@/lib/user-row-actions'
 import { PermissionsModal } from '@/components/users/PermissionsModal'
 import { UserFormModal, type UserFormMode } from '@/components/users/UserFormModal'
 import { formatDate } from '@/lib/utils'
@@ -37,7 +38,7 @@ import { formatDate } from '@/lib/utils'
 type FormState = { mode: UserFormMode; user?: UserPublic } | null
 
 export default function UsersPage() {
-  const { isAdmin, isSuperAdmin } = useAuth()
+  const { user, isAdmin, isSuperAdmin } = useAuth()
   const { companyId } = useCompanyContext()
   const { data: users, isLoading, refetch } = useUsers()
   // Já em cache: a sidebar carrega a mesma lista para o seletor de empresa
@@ -152,35 +153,54 @@ export default function UsersPage() {
       key: 'actions',
       header: '',
       className: 'text-right',
-      render: (u) => (
-        <div className="flex justify-end gap-2">
-          <Button size="sm" variant="secondary" onClick={() => setForm({ mode: 'edit', user: u })}>
-            Editar
-          </Button>
-          <Button size="sm" variant="secondary" onClick={() => setForm({ mode: 'copy', user: u })}>
-            Copiar
-          </Button>
-          {isSuperAdmin && u.role !== 'SUPERADMIN' && (
-            <Button size="sm" variant="secondary" onClick={() => setPermissionsUser(u)}>
-              Permissões
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant={u.active ? 'danger' : 'secondary'}
-            loading={toggleUser.isPending}
-            onClick={() =>
-              toggleUser.mutate(u.id, {
-                // A reativação no limite de licenças é recusada pela API
-                onError: (err) =>
-                  toast.error(getApiErrorMessage(err, 'Erro ao alterar o usuário.')),
-              })
-            }
-          >
-            {u.active ? 'Desativar' : 'Ativar'}
-          </Button>
-        </div>
-      ),
+      render: (u) => {
+        // Plano 023: só o SUPERADMIN mexe em administrador — o painel esconde o
+        // que a API recusaria com 403
+        const can = user ? userRowActions(user, u) : null
+        return (
+          <div className="flex justify-end gap-2">
+            {can?.edit && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setForm({ mode: 'edit', user: u })}
+              >
+                Editar
+              </Button>
+            )}
+            {can?.copy && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setForm({ mode: 'copy', user: u })}
+              >
+                Copiar
+              </Button>
+            )}
+            {can?.permissions && (
+              <Button size="sm" variant="secondary" onClick={() => setPermissionsUser(u)}>
+                Permissões
+              </Button>
+            )}
+            {can?.toggle && (
+              <Button
+                size="sm"
+                variant={u.active ? 'danger' : 'secondary'}
+                loading={toggleUser.isPending}
+                onClick={() =>
+                  toggleUser.mutate(u.id, {
+                    // A reativação no limite de licenças é recusada pela API
+                    onError: (err) =>
+                      toast.error(getApiErrorMessage(err, 'Erro ao alterar o usuário.')),
+                  })
+                }
+              >
+                {u.active ? 'Desativar' : 'Ativar'}
+              </Button>
+            )}
+          </div>
+        )
+      },
     },
   ]
 

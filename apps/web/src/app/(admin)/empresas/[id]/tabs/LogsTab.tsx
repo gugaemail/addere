@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { useCompanyProtheusLogs } from '@/hooks/useCompany'
 import { TabSection, Pagination, TableEmptyState } from './shared'
+import { formatDateTimeBrasilia } from '@/lib/contract-ui'
 
 const OPERATIONS = [
   'syncProducts',
@@ -50,7 +51,7 @@ export function LogsTab({ companyId }: { companyId: string }) {
       header: 'Data/hora',
       render: (l) => (
         <span className="text-[var(--text-muted)] whitespace-nowrap text-xs">
-          {new Date(l.createdAt).toLocaleString('pt-BR')}
+          {formatDateTimeBrasilia(l.createdAt, true)}
         </span>
       ),
     },

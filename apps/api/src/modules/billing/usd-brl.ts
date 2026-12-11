@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { prisma } from '@addere/db'
-import type { UsdBrlRateDto } from '@addere/types'
+import { saoPauloInstant, zonedParts, type UsdBrlRateDto } from '@addere/types'
 import { captureError } from '../../lib/sentry'
 
 // Câmbio do custo de IA: PTAX venda do Banco Central (API Olinda, pública e
@@ -18,19 +18,14 @@ const RETRY_AFTER_FAILURE_MS = 15 * 60 * 1000
 const LOOKBACK_DAYS = 10
 const TIMEOUT_MS = 5000
 
-const SP_DATE = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/Sao_Paulo',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
-
 let inflight: Promise<UsdBrlRateDto> | null = null
 let lastFailureAt = 0
 
 /** 'MM-DD-YYYY' em São Paulo, o formato que a API do BCB pede */
 function bcbDate(date: Date): string {
-  return SP_DATE.format(date).replace(/\//g, '-')
+  const p = zonedParts(date)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(p.month)}-${pad(p.day)}-${p.year}`
 }
 
 /** Cotação mais recente da janela. Lança se o BCB falhar ou não trouxer nenhuma. */
@@ -53,8 +48,9 @@ export async function fetchPtax(now: Date): Promise<{ rate: number; quotedAt: Da
   const last = quotes.at(-1)
   if (!last) throw new Error('PTAX sem cotação nos últimos dias')
 
-  // "2026-10-29 13:11:53.555689", horário de Brasília (sem horário de verão)
-  const quotedAt = new Date(`${last.dataHoraCotacao.slice(0, 19).replace(' ', 'T')}-03:00`)
+  // "2026-10-29 13:11:53.555689", horário de Brasília
+  const raw = last.dataHoraCotacao
+  const quotedAt = saoPauloInstant(raw.slice(0, 10), raw.slice(11, 19))
   return { rate: last.cotacaoVenda, quotedAt }
 }
 

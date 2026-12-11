@@ -4,6 +4,7 @@
 
 import { prisma } from '@addere/db'
 import type { Company } from '@prisma/client'
+import { saoPauloYm } from '@addere/types'
 import { protheusPost } from '../../sync/protheus.client'
 import { logProtheusCall } from '../../sync/protheus-logger'
 import { getCredentials, toStr } from '../../sync/utils'
@@ -24,13 +25,9 @@ export function parseMetaNumber(raw: unknown): number | null {
 
 /** ANOMES (YYYYMM) do mês atual e do anterior no fuso de São Paulo. */
 export function goalPeriods(ref: Date = new Date()): [string, string] {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo',
-    year: 'numeric',
-    month: '2-digit',
-  }).formatToParts(ref)
-  const year = Number(parts.find((p) => p.type === 'year')?.value)
-  const month = Number(parts.find((p) => p.type === 'month')?.value)
+  const ym = saoPauloYm(ref)
+  const year = Number(ym.slice(0, 4))
+  const month = Number(ym.slice(4, 6))
   const previous = month === 1 ? `${year - 1}12` : `${year}${String(month - 1).padStart(2, '0')}`
   return [`${year}${String(month).padStart(2, '0')}`, previous]
 }

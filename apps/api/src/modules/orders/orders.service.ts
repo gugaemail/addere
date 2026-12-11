@@ -1,6 +1,7 @@
+import { Prisma } from '@prisma/client'
 import { prisma } from '@addere/db'
 import { isCustomerBlocked, productPriceForUf } from '@addere/types'
-import { notFound, forbidden, unprocessable } from '../../lib/errors'
+import { notFound, forbidden, unprocessable, conflict } from '../../lib/errors'
 import { priceOrderItems } from './orders.pricing'
 import type { CreateOrderInput, UpdateOrderInput } from './orders.schema'
 
@@ -107,7 +108,7 @@ async function assertOrderRefsBelongToCompany(
  */
 type OrderOwners = string | string[] | null
 
-function ownerWhere(owners: OrderOwners) {
+export function ownerWhere(owners: OrderOwners) {
   if (owners === null) return {}
   return Array.isArray(owners) ? { userId: { in: owners } } : { userId: owners }
 }
@@ -250,8 +251,54 @@ export async function createOrder(
       mennota: input.mennota,
       notes: input.notes,
       total: orderTotal,
+      clientRequestId: input.clientRequestId,
       items: { create: itemsWithTotals },
     },
     include: orderInclude,
   })
+}
+
+const isUniqueViolation = (err: unknown) =>
+  err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
+
+/**
+ * POST /orders idempotente (plano 026). Com `clientRequestId`, o reenvio do
+ * mesmo pedido (resposta perdida, app morto no meio do envio) devolve o
+ * pedido já criado em vez de criar outro. Sem a chave (app antigo, item
+ * antigo da fila), cria sempre, como antes.
+ */
+export async function createOrderIdempotent(
+  userId: string,
+  companyId: string,
+  input: CreateOrderInput,
+  permissions: Set<string>
+): Promise<{ order: Awaited<ReturnType<typeof createOrder>>; created: boolean }> {
+  const { clientRequestId } = input
+  if (!clientRequestId) {
+    return { order: await createOrder(userId, companyId, input, permissions), created: true }
+  }
+
+  const findExisting = async () => {
+    const existing = await prisma.order.findUnique({
+      where: { companyId_clientRequestId: { companyId, clientRequestId } },
+      include: orderInclude,
+    })
+    if (existing && existing.userId !== userId) {
+      throw conflict('Identificador de pedido já usado por outro usuário')
+    }
+    return existing
+  }
+
+  const existing = await findExisting()
+  if (existing) return { order: existing, created: false }
+
+  try {
+    return { order: await createOrder(userId, companyId, input, permissions), created: true }
+  } catch (err) {
+    // Corrida entre duas requisições com a mesma chave: a outra gravou primeiro
+    if (!isUniqueViolation(err)) throw err
+    const winner = await findExisting()
+    if (!winner) throw err
+    return { order: winner, created: false }
+  }
 }

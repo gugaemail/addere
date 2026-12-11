@@ -5,6 +5,7 @@ import {
   parseJsonField,
   parseProtheusDate,
   formatDateDDMMYYYY,
+  formatDateDDMMYYYYSaoPaulo,
   buildPhone,
 } from '../utils'
 
@@ -67,6 +68,21 @@ describe('parseProtheusDate', () => {
 describe('formatDateDDMMYYYY', () => {
   it('formata com zeros à esquerda', () => {
     expect(formatDateDDMMYYYY(new Date(2026, 0, 5))).toBe('05/01/2026')
+  })
+})
+
+describe('formatDateDDMMYYYYSaoPaulo', () => {
+  it('22h30 do dia 10 em São Paulo continua dia 10', () => {
+    expect(formatDateDDMMYYYYSaoPaulo(new Date('2026-12-11T01:30:00Z'))).toBe('10/12/2026')
+  })
+
+  it('vira o mês só à 0h de São Paulo', () => {
+    expect(formatDateDDMMYYYYSaoPaulo(new Date('2026-12-01T02:59:00Z'))).toBe('30/11/2026')
+    expect(formatDateDDMMYYYYSaoPaulo(new Date('2026-12-01T03:00:00Z'))).toBe('01/12/2026')
+  })
+
+  it('vira o ano só à 0h de São Paulo', () => {
+    expect(formatDateDDMMYYYYSaoPaulo(new Date('2027-01-01T02:00:00Z'))).toBe('31/12/2026')
   })
 })
 

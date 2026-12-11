@@ -4,7 +4,7 @@
 // Fase 2: RFM e cross-sell por carteira (E19), ordem por distância com hora
 // prevista e janelas (E16) e plano da semana com paradas por dia (E18).
 import { prisma } from '@addere/db'
-import type { Prisma, Vehicle } from '@prisma/client'
+import { Prisma, type Vehicle } from '@prisma/client'
 import type { SignalsSnapshot } from '@addere/types'
 import { unprocessable } from '../../../lib/errors'
 import { resolveParameters, type EngineParameters, type ParameterOverride } from './parameters'
@@ -204,6 +204,34 @@ function itemCreate(
   }
 }
 
+function isKnownCode(err: unknown, code: string): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === code
+}
+
+/**
+ * Troca o plano GENERATED pelo novo numa transação só (plano 038). Apaga só se
+ * ainda for GENERATED e cria na mesma transação. Se o vendedor editou no meio
+ * do caminho, o delete não acha a linha (P2025) ou o create bate no único
+ * (P2002): a transação inteira volta e o plano dele fica.
+ */
+async function replacePlan(
+  existingId: string | null,
+  data: Prisma.VisitPlanUncheckedCreateInput
+): Promise<'created' | 'skipped'> {
+  try {
+    await prisma.$transaction([
+      ...(existingId
+        ? [prisma.visitPlan.delete({ where: { id: existingId, status: 'GENERATED' } })]
+        : []),
+      prisma.visitPlan.create({ data }),
+    ])
+    return 'created'
+  } catch (err) {
+    if (isKnownCode(err, 'P2025') || isKnownCode(err, 'P2002')) return 'skipped'
+    throw err
+  }
+}
+
 export async function runEngine(companyId: string, _runId: string): Promise<EngineRunSummary> {
   const company = await prisma.company.findUnique({ where: { id: companyId } })
   if (!company) throw unprocessable('Empresa não encontrada')
@@ -392,6 +420,39 @@ export async function runEngine(companyId: string, _runId: string): Promise<Engi
   })
   const geoByKey = new Map(geoRows.map((g) => [key(g.customerCode, g.loja), g]))
 
+  // Uma leitura por tipo, não por vendedor (plano 038): plano do dia, plano da
+  // semana (com os itens que o vendedor moveu para hoje) e a meta mais recente.
+  // Vendedor sem carteira é pulado dentro do laço.
+  const vendorCodes = sellers.map((s) => s.idVendProt)
+  const [dayPlans, weekPlans, goalRows] = await Promise.all([
+    prisma.visitPlan.findMany({
+      where: { companyId, vendorCode: { in: vendorCodes }, date: planDate, kind: 'DAY' },
+      select: { id: true, vendorCode: true, status: true },
+    }),
+    prisma.visitPlan.findMany({
+      where: { companyId, vendorCode: { in: vendorCodes }, date: weekStart, kind: 'WEEK' },
+      select: {
+        id: true,
+        vendorCode: true,
+        status: true,
+        items: {
+          where: { removedAt: null, plannedDate: planDate },
+          orderBy: { position: 'asc' },
+          select: { customerCode: true, loja: true },
+        },
+      },
+    }),
+    prisma.goalSnapshot.findMany({
+      where: { companyId, vendorCode: { in: vendorCodes }, period: currentPeriod },
+      orderBy: { capturedAt: 'desc' },
+      distinct: ['vendorCode'], // a captura mais recente de cada um
+      select: { vendorCode: true, goalAmount: true, soldAmount: true },
+    }),
+  ])
+  const dayPlanBy = new Map(dayPlans.map((p) => [p.vendorCode, p]))
+  const weekPlanBy = new Map(weekPlans.map((p) => [p.vendorCode, p]))
+  const goalBy = new Map(goalRows.map((g) => [g.vendorCode, g]))
+
   for (const seller of sellers) {
     const vendorCode = seller.idVendProt
     const portfolio = contexts.filter((c) => c.vendorCode === vendorCode)
@@ -418,7 +479,7 @@ export async function runEngine(companyId: string, _runId: string): Promise<Engi
 
     // Paradas que o vendedor moveu para hoje no plano da semana (E18): entram
     // no plano do dia na frente do ranking, sem estourar a capacidade
-    const forcedKeys = await forcedForToday(companyId, vendorCode, weekStart, planDate)
+    const forcedKeys = forcedForToday(weekPlanBy.get(vendorCode))
     const forced = [...forcedKeys]
       .map((k) => scoreByKey.get(k))
       .filter((i): i is RankedItem => !!i && i.status !== 'BLOCKED')
@@ -428,24 +489,11 @@ export async function runEngine(companyId: string, _runId: string): Promise<Engi
     ].slice(0, Math.max(capacity, forced.length))
 
     // Plano existente editado pelo vendedor/gestor é intocável
-    const existing = await prisma.visitPlan.findUnique({
-      where: {
-        companyId_vendorCode_date_kind: { companyId, vendorCode, date: planDate, kind: 'DAY' },
-      },
-      select: { id: true, status: true },
-    })
+    const existing = dayPlanBy.get(vendorCode)
     if (existing && existing.status !== 'GENERATED') {
       plansSkipped++
     } else {
-      if (existing) {
-        await prisma.visitPlan.delete({ where: { id: existing.id } }) // cascade nos itens
-      }
-
-      const goalSnapshot = await prisma.goalSnapshot.findFirst({
-        where: { companyId, vendorCode, period: currentPeriod },
-        orderBy: { capturedAt: 'desc' },
-        select: { goalAmount: true, soldAmount: true },
-      })
+      const goalSnapshot = goalBy.get(vendorCode) ?? null
       const goal = computeVendorGoal({
         goalAmount: dec(goalSnapshot?.goalAmount ?? null),
         soldAmount: dec(goalSnapshot?.soldAmount ?? null),
@@ -472,40 +520,34 @@ export async function runEngine(companyId: string, _runId: string): Promise<Engi
         payload: { item, ctx: contextByKey.get(key(item.customerCode, item.loja)) },
       }))
 
-      await prisma.visitPlan.create({
-        data: {
-          companyId,
-          vendorCode,
-          date: planDate,
-          kind: 'DAY',
-          engineVersion: ENGINE_VERSION,
-          goalGap: goal.gap,
-          expectedAmount: Math.round(expectedAmount * 100) / 100,
-          grouping: ranking.grouping,
-          status: 'GENERATED',
-          items: {
-            create: [...routed, ...blockedStops].map((stop, index) =>
-              itemCreate(stop, index + 1, geoByKey, null)
-            ),
-          },
+      // O delete do GENERATED (cascade nos itens) e o create vão juntos
+      const outcome = await replacePlan(existing?.id ?? null, {
+        companyId,
+        vendorCode,
+        date: planDate,
+        kind: 'DAY',
+        engineVersion: ENGINE_VERSION,
+        goalGap: goal.gap,
+        expectedAmount: Math.round(expectedAmount * 100) / 100,
+        grouping: ranking.grouping,
+        status: 'GENERATED',
+        items: {
+          create: [...routed, ...blockedStops].map((stop, index) =>
+            itemCreate(stop, index + 1, geoByKey, null)
+          ),
         },
       })
-      plansCreated++
+      if (outcome === 'created') plansCreated++
+      else plansSkipped++
     }
 
     // ─── Plano da semana (E18): hoje + os próximos dias úteis da semana ───
     if (weekDays.length >= 2) {
-      const existingWeek = await prisma.visitPlan.findUnique({
-        where: {
-          companyId_vendorCode_date_kind: { companyId, vendorCode, date: weekStart, kind: 'WEEK' },
-        },
-        select: { id: true, status: true },
-      })
+      const existingWeek = weekPlanBy.get(vendorCode)
       if (existingWeek && existingWeek.status !== 'GENERATED') {
         weekPlansSkipped++
         continue
       }
-      if (existingWeek) await prisma.visitPlan.delete({ where: { id: existingWeek.id } })
 
       const chosen = new Set(selected.map((i) => key(i.customerCode, i.loja)))
       const weekItems: ReturnType<typeof itemCreate>[] = []
@@ -542,20 +584,19 @@ export async function runEngine(companyId: string, _runId: string): Promise<Engi
         }
       }
 
-      await prisma.visitPlan.create({
-        data: {
-          companyId,
-          vendorCode,
-          date: weekStart,
-          kind: 'WEEK',
-          engineVersion: ENGINE_VERSION,
-          expectedAmount: Math.round(weekExpected * 100) / 100,
-          grouping: [...new Set(groupings)].join(' · ') || null,
-          status: 'GENERATED',
-          items: { create: weekItems },
-        },
+      const weekOutcome = await replacePlan(existingWeek?.id ?? null, {
+        companyId,
+        vendorCode,
+        date: weekStart,
+        kind: 'WEEK',
+        engineVersion: ENGINE_VERSION,
+        expectedAmount: Math.round(weekExpected * 100) / 100,
+        grouping: [...new Set(groupings)].join(' · ') || null,
+        status: 'GENERATED',
+        items: { create: weekItems },
       })
-      weekPlansCreated++
+      if (weekOutcome === 'created') weekPlansCreated++
+      else weekPlansSkipped++
     }
   }
 
@@ -608,26 +649,12 @@ export async function runEngine(companyId: string, _runId: string): Promise<Engi
  * Chaves dos clientes que o vendedor moveu para o dia no plano da semana
  * (só quando ele mexeu — plano EDITED). Plano gerado pelo motor não força nada:
  * o ranking do dia é sempre a fonte, salvo decisão explícita do vendedor.
+ * Pura (plano 038): o plano da semana, com os itens de hoje, vem da leitura em
+ * lote do runEngine.
  */
-async function forcedForToday(
-  companyId: string,
-  vendorCode: string,
-  weekStart: Date,
-  planDate: Date
-): Promise<Set<string>> {
-  const week = await prisma.visitPlan.findUnique({
-    where: {
-      companyId_vendorCode_date_kind: { companyId, vendorCode, date: weekStart, kind: 'WEEK' },
-    },
-    select: {
-      status: true,
-      items: {
-        where: { removedAt: null, plannedDate: planDate },
-        orderBy: { position: 'asc' },
-        select: { customerCode: true, loja: true },
-      },
-    },
-  })
+function forcedForToday(
+  week: { status: string; items?: Array<{ customerCode: string; loja: string }> } | undefined
+): Set<string> {
   if (!week || week.status !== 'EDITED') return new Set()
   return new Set((week.items ?? []).map((i) => key(i.customerCode, i.loja)))
 }

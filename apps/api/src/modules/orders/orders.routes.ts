@@ -1,13 +1,13 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { authenticate, requirePermission } from '../../middleware/authenticate'
 import { requireCompany } from '../../middleware/require-company'
-import { unprocessable, AppError } from '../../lib/errors'
+import { toPublicIntegrationError } from '../../lib/public-error'
 import { createOrderSchema, updateOrderSchema } from './orders.schema'
 import {
   listOrders,
   getOrderStats,
   getOrder,
-  createOrder,
+  createOrderIdempotent,
   updateOrder,
   cancelOrder,
   resetOrderToPending,
@@ -17,11 +17,12 @@ import { orderOwnerIds, resolveViewerScope } from '../users/data-scope'
 import { syncOrderToProtheus, consultOrderStatus } from '../sync/sync.service'
 import { notFound } from '../../lib/errors'
 
-// O módulo de sync ainda lança Error puro — até a migração dele, os erros de
-// integração viram 422 aqui em vez de caírem como 500 no handler global
+// O módulo de sync ainda lança Error puro — os erros de integração viram 422
+// aqui (o app trata 5xx como "enfileira e reenvia"), com a mensagem pública:
+// status e detalhe curto do ERP, sem a URL do Protheus; erro do Prisma vai ao
+// handler global (500 genérico + log) — plano 032
 function toUnprocessable(err: unknown): never {
-  if (err instanceof AppError) throw err
-  throw unprocessable((err as Error).message)
+  throw toPublicIntegrationError(err)
 }
 
 // Leituras: o vendedor vê os próprios pedidos; o gerente, os da equipe; o
@@ -69,8 +70,14 @@ export default async function ordersRoutes(app: FastifyInstance) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       const input = createOrderSchema.parse(request.body)
       const permissions = await getEffectivePermissions(request.user.sub, request.user.role)
-      const order = await createOrder(request.user.sub, request.user.companyId!, input, permissions)
-      return reply.status(201).send(order)
+      // Reenvio com o mesmo clientRequestId (plano 026): 200 com o pedido que já existe
+      const { order, created } = await createOrderIdempotent(
+        request.user.sub,
+        request.user.companyId!,
+        input,
+        permissions
+      )
+      return reply.status(created ? 201 : 200).send(order)
     }
   )
 
@@ -93,7 +100,7 @@ export default async function ordersRoutes(app: FastifyInstance) {
   app.get('/:id/status', auth, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string }
     try {
-      const result = await consultOrderStatus(id, request.user.companyId!)
+      const result = await consultOrderStatus(id, request.user.companyId!, await ownersOf(request))
       return reply.send(result)
     } catch (err) {
       toUnprocessable(err)
@@ -107,7 +114,10 @@ export default async function ordersRoutes(app: FastifyInstance) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string }
       try {
-        const result = await syncOrderToProtheus(id, request.user.companyId!)
+        // Recorte de leitura, não "só o dono": o gerente envia pelo app os
+        // pedidos da equipe (plano 024)
+        const owners = await ownersOf(request)
+        const result = await syncOrderToProtheus(id, request.user.companyId!, owners)
         return reply.send(result)
       } catch (err) {
         toUnprocessable(err)

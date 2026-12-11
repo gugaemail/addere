@@ -154,6 +154,20 @@ export function useCancelOrder(companyId: string) {
   })
 }
 
+// Libera para reenvio o pedido que ficou SYNCED sem número (plano 025): o
+// admin confere antes no Protheus, pelo C5_XIDPED, que ele não foi gravado
+export function useResetCompanyOrder(companyId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (orderId: string) =>
+      api.patch(`/companies/${companyId}/orders/${orderId}/reset-pending`),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: companiesKeys.entity(companyId, 'orders') }),
+    onError: (err) =>
+      toast.error(getApiErrorMessage(err, 'Erro ao liberar o pedido para reenvio.')),
+  })
+}
+
 export function useSaveFieldConfig(companyId: string) {
   const queryClient = useQueryClient()
   return useMutation({

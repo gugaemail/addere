@@ -68,6 +68,33 @@ describe('submitOrder', () => {
   })
 })
 
+// Plano 026: o mesmo clientRequestId vai na tentativa online e no item da
+// fila — é ele que faz o reenvio devolver o pedido existente
+describe('submitOrder — clientRequestId', () => {
+  const withKey = { ...payload, clientRequestId: '22222222-2222-4222-8222-222222222222' }
+
+  it('com rede, o POST leva o clientRequestId', async () => {
+    mockPost.mockResolvedValueOnce({ data: { id: 'order-1' } })
+    await submitOrder(withKey)
+    expect(mockPost).toHaveBeenCalledWith('/orders', withKey)
+  })
+
+  it('em timeout (sem response), a fila recebe o MESMO clientRequestId', async () => {
+    mockPost.mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }))
+    const result = await submitOrder(withKey)
+    expect(result.queued).toBe(true)
+    const [item] = useSyncStore.getState().queue
+    expect((item.payload as typeof withKey).clientRequestId).toBe(withKey.clientRequestId)
+  })
+
+  it('sem rede, a fila recebe o payload com a chave', async () => {
+    useSyncStore.setState({ networkAvailable: false })
+    await submitOrder(withKey)
+    const [item] = useSyncStore.getState().queue
+    expect(item.payload).toEqual(withKey)
+  })
+})
+
 // O pedido vale como check-in (plano 006) só para quem tem o plano do dia. Sem
 // isso, a trilha Dashboard ganhava um envio recusado na fila a cada pedido.
 describe('logsImplicitVisit', () => {

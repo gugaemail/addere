@@ -1,16 +1,16 @@
 // Datas civis no fuso de São Paulo (Fase 2) — o plano é do dia do vendedor,
 // não do UTC do aparelho. Tudo em 'YYYY-MM-DD'; nenhum Date vaza para a UI.
-const SP_TZ = 'America/Sao_Paulo'
+//
+// A conta mora em @addere/types (plano 037); no app, o resto do código importa
+// daqui, não direto do pacote, para passar pela recaída no relógio local.
+import { SAO_PAULO_TZ, saoPauloYmd as sharedSaoPauloYmd } from '@addere/types'
 
-/** Dia civil de São Paulo em 'YYYY-MM-DD' (en-CA já formata nessa ordem) */
+export { SAO_PAULO_TZ }
+
+/** Dia civil de São Paulo em 'YYYY-MM-DD' */
 export function saoPauloYmd(now: Date = new Date()): string {
   try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: SP_TZ,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(now)
+    return sharedSaoPauloYmd(now)
   } catch {
     // Runtime sem dados de fuso (Intl reduzido): cai no relógio local
     const y = now.getFullYear()
@@ -18,6 +18,17 @@ export function saoPauloYmd(now: Date = new Date()): string {
     const d = String(now.getDate()).padStart(2, '0')
     return `${y}-${m}-${d}`
   }
+}
+
+/**
+ * O instante ISO gravado cai no mesmo dia civil de São Paulo que `now`? É a
+ * comparação do 👍/👎 do plano: em UTC, quem avaliava depois das 21h ficava
+ * sem poder avaliar o plano do dia seguinte (plano 037).
+ */
+export function sameSaoPauloDay(iso: string, now: Date = new Date()): boolean {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return false
+  return saoPauloYmd(at) === saoPauloYmd(now)
 }
 
 const toUtc = (ymd: string): Date => new Date(`${ymd}T00:00:00Z`)

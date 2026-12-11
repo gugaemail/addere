@@ -108,6 +108,18 @@ describe('POST /companies/:id/users — caminho 2', () => {
     expect(prismaMock.user.create).toHaveBeenCalledTimes(1)
   })
 
+  it('ADMIN da empresa não cria ADMIN (plano 023): 403 e ninguém é criado', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/companies/${COMPANY_A}/users`,
+      headers: auth('adminA'),
+      payload: { ...newSeller, role: 'ADMIN' },
+    })
+    expect(res.statusCode).toBe(403)
+    expect(res.json().message).toMatch(/criar administradores/)
+    expect(prismaMock.user.create).not.toHaveBeenCalled()
+  })
+
   it('ADMIN é grátis: cria sem passar pela trava', async () => {
     prismaMock.user.create.mockResolvedValue({ id: 'novo', role: 'ADMIN' })
     const res = await app.inject({
@@ -161,6 +173,8 @@ describe('PATCH /companies/:id/users/:userId/active — caminho 4', () => {
 })
 
 describe('PATCH /companies/:id/users/:userId — caminho 5', () => {
+  // Rebaixar outro ADMIN passou a ser só do SUPERADMIN (plano 023): é ele quem
+  // faz a troca nos dois casos abaixo, e a trava vale do mesmo jeito
   it('ADMIN ativo para vendedor no limite: 409 e ninguém é deslogado', async () => {
     prismaMock.user.findFirst.mockResolvedValue({
       id: TARGET,
@@ -171,7 +185,7 @@ describe('PATCH /companies/:id/users/:userId — caminho 5', () => {
     const res = await app.inject({
       method: 'PATCH',
       url: `/companies/${COMPANY_A}/users/${TARGET}`,
-      headers: auth('adminA'),
+      headers: auth('super'),
       payload: { role: 'SALESPERSON' },
     })
     expect(res.statusCode).toBe(409)
@@ -192,7 +206,7 @@ describe('PATCH /companies/:id/users/:userId — caminho 5', () => {
     const res = await app.inject({
       method: 'PATCH',
       url: `/companies/${COMPANY_A}/users/${TARGET}`,
-      headers: auth('adminA'),
+      headers: auth('super'),
       payload: { role: 'SALESPERSON' },
     })
     expect(res.statusCode).toBe(200)
@@ -219,5 +233,67 @@ describe('PATCH /companies/:id/users/:userId — caminho 5', () => {
     })
     expect(res.statusCode).toBe(200)
     expect(prismaMock.companyContract.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('rotas de usuário da empresa: administrador só pelo SUPERADMIN (plano 023)', () => {
+  const otherAdmin = { id: TARGET, role: 'ADMIN', active: true, companyId: COMPANY_A }
+
+  it('ADMIN não edita outro ADMIN da empresa: 403', async () => {
+    prismaMock.user.findFirst.mockResolvedValue(otherAdmin)
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/companies/${COMPANY_A}/users/${TARGET}`,
+      headers: auth('adminA'),
+      payload: { email: 'tomado@example.com', password: 'senha-nova-123' },
+    })
+    expect(res.statusCode).toBe(403)
+    expect(prismaMock.user.update).not.toHaveBeenCalled()
+  })
+
+  it('ADMIN não desativa outro ADMIN: 403, e ninguém é deslogado', async () => {
+    prismaMock.user.findFirst.mockResolvedValue(otherAdmin)
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/companies/${COMPANY_A}/users/${TARGET}/active`,
+      headers: auth('adminA'),
+      payload: { active: false },
+    })
+    expect(res.statusCode).toBe(403)
+    expect(prismaMock.refreshToken.deleteMany).not.toHaveBeenCalled()
+    expect(prismaMock.user.update).not.toHaveBeenCalled()
+  })
+})
+
+// Plano 028: 'eval' é o vendedor fictício do eval; um vendedor de verdade com
+// esse código saía do teto de IA e do orçamento
+describe('código de vendedor reservado pelo sistema', () => {
+  it('criar com idVendProt eval: 400 e ninguém é criado', async () => {
+    seatsInUse(0)
+    const res = await app.inject({
+      method: 'POST',
+      url: `/companies/${COMPANY_A}/users`,
+      headers: auth('adminA'),
+      payload: { ...newSeller, idVendProt: 'eval' },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(prismaMock.user.create).not.toHaveBeenCalled()
+  })
+
+  it('editar para idVendProt eval: 400 e nada é gravado', async () => {
+    prismaMock.user.findFirst.mockResolvedValue({
+      id: TARGET,
+      role: 'SALESPERSON',
+      active: true,
+      companyId: COMPANY_A,
+    })
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/companies/${COMPANY_A}/users/${TARGET}`,
+      headers: auth('adminA'),
+      payload: { idVendProt: 'eval' },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(prismaMock.user.update).not.toHaveBeenCalled()
   })
 })

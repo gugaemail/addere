@@ -2,7 +2,7 @@
 // motor/plano (registrados por E5/E6) + expurgo LGPD. Erros de passo não
 // interrompem os demais; qualquer erro deixa o run em ERROR com o resumo.
 import { prisma } from '@addere/db'
-import type { IntelJob } from '@addere/types'
+import { zonedParts, type IntelJob } from '@addere/types'
 import { unprocessable } from '../../../lib/errors'
 import { captureError } from '../../../lib/sentry'
 import { engineShareAlarm } from '../agent/call-stats'
@@ -10,7 +10,7 @@ import { mergeIntelligenceConfig } from '../admin/config.routes'
 import { publishedContracts, syncContract } from '../sync/contract-sync.service'
 import { captureGoals } from '../sync/goals.service'
 import { getJobHandler } from './registry'
-import { updateRunMetadata } from './run-job'
+import { extendLock, LOCK_MINUTES, updateRunMetadata } from './run-job'
 import { purgeCompany } from './purge'
 
 interface StepResult {
@@ -21,11 +21,7 @@ interface StepResult {
 }
 
 function isSundaySaoPaulo(date: Date): boolean {
-  return (
-    new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', weekday: 'short' }).format(
-      date
-    ) === 'Sun'
-  )
+  return zonedParts(date).weekday === 0
 }
 
 export async function nightlyHandler(companyId: string, runId: string): Promise<void> {
@@ -43,6 +39,9 @@ export async function nightlyHandler(companyId: string, runId: string): Promise<
       steps.push({ step, ok: false, error: (err as Error).message.slice(0, 300) })
     }
     await updateRunMetadata(runId, { steps }).catch(() => undefined)
+    // Batimento (plano 038): a trava do noturno vale 60 min e renova a cada
+    // passo. Falha de banco aqui não derruba o job: no pior caso a trava vence
+    await extendLock(runId, LOCK_MINUTES.NIGHTLY!).catch(() => undefined)
   }
 
   // 1. Sync dos contratos: diários + semanais (domingo) + os de refresh (janela 7d).

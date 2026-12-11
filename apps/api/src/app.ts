@@ -34,9 +34,12 @@ import contractCancelRoutes from './modules/billing/contract-cancel.routes'
 import invoicesRoutes from './modules/billing/invoices.routes'
 import { initApplyDueTermsTicker } from './modules/billing/jobs/apply-due-terms'
 import { initBillingScheduler } from './modules/billing/jobs/billing-scheduler'
+import { initRetentionTicker } from './modules/ops/retention'
+import { initPilotReportScheduler } from './modules/pilot/pilot-report-scheduler'
 import { authenticate } from './middleware/authenticate'
 import { env } from './lib/env'
 import { registerErrorHandling } from './lib/error-handler'
+import { redactQuery } from './lib/log-redact'
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -52,9 +55,30 @@ export async function buildApp(): Promise<FastifyInstance> {
     // Sem isto, atrás do proxy todos os clientes tendem a dividir um balde só
     // (10 logins por minuto para o país inteiro); com isto, cada cliente tem o
     // seu. O código dos limitadores não muda.
-    trustProxy: env.TRUST_PROXY_HOPS,
+    //
+    // Função, e não o número: desde o 5.12.1 o Fastify recusa o número de
+    // saltos ("falha fechado"), porque num servidor exposto direto o cliente
+    // forjaria os saltos. No Render a API só recebe tráfego pelo proxy dele,
+    // então confiar nos N saltos mais próximos continua seguro — e esta função
+    // é exatamente o que o proxy-addr fazia com o número.
+    trustProxy:
+      env.TRUST_PROXY_HOPS > 0
+        ? (_address: string, hop: number) => hop < env.TRUST_PROXY_HOPS
+        : false,
     logger: {
       level: env.NODE_ENV === 'production' ? 'info' : 'debug',
+      // Os mesmos campos do serializador padrão do Fastify 5, com a query sem
+      // os valores: a busca de clientes levava CPF/CNPJ ao log (plano 032)
+      serializers: {
+        req: (req) => ({
+          method: req.method,
+          url: redactQuery(req.url),
+          version: req.headers?.['accept-version'] as string | undefined,
+          host: req.host,
+          remoteAddress: req.ip,
+          remotePort: req.socket?.remotePort,
+        }),
+      },
     },
   })
 
@@ -144,6 +168,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     registerIntelJobHandlers()
     initIntelScheduler()
     initBillingScheduler()
+    // Relatório semanal do piloto (plano 040): saiu do cron da Vercel
+    initPilotReportScheduler()
     // Termos com "vale a partir de" no futuro mudam a Inteligência na data
     // (plano 014). O 016 absorve este ticker no agendador de cobrança.
     try {
@@ -151,6 +177,14 @@ export async function buildApp(): Promise<FastifyInstance> {
     } catch (err) {
       captureError(err, { module: 'apply-due-terms' })
       app.log.error({ err }, '[apply-due-terms] ticker não iniciou neste boot')
+    }
+    // Expurgo global e diário (plano 031): logs do Protheus, execuções de job e
+    // visitas das empresas que o PURGE da Inteligência não alcança
+    try {
+      initRetentionTicker()
+    } catch (err) {
+      captureError(err, { module: 'retention' })
+      app.log.error({ err }, '[retention] ticker não iniciou neste boot')
     }
   })
 

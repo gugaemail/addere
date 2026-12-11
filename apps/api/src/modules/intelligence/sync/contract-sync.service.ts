@@ -16,7 +16,11 @@ import { toStr, toNum, parseProtheusDate } from '../../sync/utils'
 import { QUERY_CONTRACTS } from '../protheus-sql/contracts'
 import { findPlaceholders, substitutePlaceholders } from '../protheus-sql/placeholders'
 import { buildPlaceholderValues } from '../protheus-sql/placeholder-values'
-import { resolveSqlAdapter, type SqlRow } from '../protheus-sql/sql-api.adapter'
+import {
+  resolveSqlAdapter,
+  resolveSqlApiConfig,
+  type SqlRow,
+} from '../protheus-sql/sql-api.adapter'
 import { upsertChunked } from '../../sync/upsert-chunked'
 import { incrementalWindow, type DateWindow } from './windows'
 import {
@@ -178,7 +182,7 @@ async function fetchContractRows(
   window: DateWindow,
   timeoutMs: number,
   desde?: string
-): Promise<{ rows: SqlRow[]; ms: number }> {
+): Promise<{ rows: SqlRow[]; ms: number; truncated: boolean }> {
   const contract = QUERY_CONTRACTS[name]
   const { values, errors } = await buildPlaceholderValues(company, contract, window, desde)
   const substituted = substitutePlaceholders(sql, values)
@@ -187,7 +191,7 @@ async function fetchContractRows(
 
   const adapter = resolveSqlAdapter(company)
   const result = await adapter.run(company, substituted.sql, { queryName: name, timeoutMs })
-  return { rows: result.rows, ms: result.ms }
+  return { rows: result.rows, ms: result.ms, truncated: result.truncated === true }
 }
 
 // ─── Persistência por contrato ───
@@ -532,7 +536,25 @@ export async function syncContract(
 
   const effectiveWindow = window ?? defaultWindow(name, mode)
   const desde = mode === 'incremental' && cursor ? desdeFromCursor(cursor.stamp) : undefined
-  const { rows, ms } = await fetchContractRows(company, name, sql, effectiveWindow, timeoutMs, desde)
+  const { rows, ms, truncated } = await fetchContractRows(
+    company,
+    name,
+    sql,
+    effectiveWindow,
+    timeoutMs,
+    desde
+  )
+
+  // Carga cortada no teto (linhas ou páginas): gravar a parte apagaria o resto
+  // no replace e moveria o cursor por cima do que ficou de fora (plano 027)
+  if (truncated) {
+    const cap = resolveSqlApiConfig(company.syncConfig).maxRows
+    throw unprocessable(
+      `Consulta ${QUERY_CONTRACTS[name].labelPt} voltou cortada (teto de ${cap} linhas ` +
+        'ou de 2000 páginas) — nada foi gravado. Estreite a consulta ou aumente ' +
+        'syncConfig.sqlApi.maxRows da empresa.'
+    )
+  }
 
   // Sem a coluna stamp (ou com formato errado) o cursor não tem como andar
   if (mode === 'incremental') {

@@ -1,15 +1,9 @@
 // Dias úteis no fuso America/Sao_Paulo (E5) — puro. Feriados = backlog (doc §4.4).
+import { saoPauloYmdCompact } from '@addere/types'
 
-const SP_FMT = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Sao_Paulo',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
-
-/** 'YYYYMMDD' do instante em São Paulo. */
+/** 'YYYYMMDD' do instante em São Paulo (plano 037: a conta mora em @addere/types). */
 export function ymdSaoPaulo(date: Date): string {
-  return SP_FMT.format(date).replace(/-/g, '')
+  return saoPauloYmdCompact(date)
 }
 
 function weekdayUtc(year: number, month: number, day: number): number {
