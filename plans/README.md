@@ -674,6 +674,32 @@ com o schema.
 - **Central de Ajuda no app e no painel:** é a alternativa ao 033. A API e a
   tabela existem; falta tela.
 
+### Fase 8 — pedidos de vendedores no app (planejada em 11/12/2026)
+
+Dois pedidos de vendedor em campo. As duas funções são **ligadas por empresa**,
+no painel (aba nova "Aplicativo"), e nascem desligadas: no deploy, nenhuma
+empresa muda.
+
+| Plano | Título | Prior. | Esforço | Risco | Depende de | Toca o app | Migration | Status |
+|---|---|---|---|---|---|---|---|---|
+| 049 | Condição de pagamento com busca no app, ligada por empresa | P2 | M | LOW | — | **sim**, OTA | **sim** (coluna `appConfig`) | TODO |
+| 050 | Último preço praticado por cliente e produto, ligado por empresa | P2 | L | MED | **049** | **sim**, OTA | **sim** (enum `LAST_PRICE`) | TODO |
+
+- **049 cria a base:** a coluna `Company.appConfig`, o `resolveAppConfig`, as
+  rotas `/companies/:id/app-config` e `/companies/me/app-config` e a aba
+  "Aplicativo". O 050 acrescenta a chave `lastPrice` no mesmo lugar.
+- **050 tem duas fontes:** os pedidos feitos pelo app (funciona para todas,
+  mas cobre pouco: a Rava teve 4 pedidos em 180 dias) e uma consulta ao vivo no
+  Protheus (contrato novo `LAST_PRICE`, no molde do estoque ao vivo). A
+  consulta tem referências para nota (SD2), pedido (SC5/SC6) e orçamento
+  aprovado (SCJ/SCK); cada empresa publica a sua.
+- **`SalesItem` não serve para preço:** a coluna `valor` pode ser bruta
+  (`D2_VALBRUT`). O 050 explica e não usa.
+- **Decisões que só o usuário toma:** para cada empresa, ligar ou não; no 050,
+  se o carrinho já entra com o último preço (muda o valor do pedido) ou só
+  mostra; e, para a fonte Protheus, qual tabela vale como "último preço"
+  (nota, pedido ou orçamento) e o `CJ_STATUS` de orçamento aprovado.
+
 ### O que funciona antes do build
 
 As partes de painel da fase 2 entram em produção junto com a API, sem esperar o
