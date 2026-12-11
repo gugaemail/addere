@@ -5,7 +5,7 @@ import axios from 'axios'
 import * as http from 'http'
 import * as https from 'https'
 import { prisma } from '@addere/db'
-import { assertSafeUrl } from '../../lib/url-validator'
+import { assertSafeUrl, safeLookup } from '../../lib/url-validator'
 import { PROTHEUS_BRANCH_QUERY } from './protheus-branch'
 
 interface TokenCache {
@@ -106,6 +106,9 @@ async function postJson(
         port: u.port || (u.protocol === 'https:' ? 443 : 80),
         path: u.pathname + u.search,
         headers: { ...headers, 'Content-Length': bodyBuf.length },
+        // O connect de cada salto (inclusive redirect) só vai a endereço
+        // público. IP literal não passa pelo lookup: vale o assertSafeUrl
+        lookup: safeLookup,
       },
       (res) => {
         // Segue redirect como POST (301/302 normalmente convertem para GET no axios)
