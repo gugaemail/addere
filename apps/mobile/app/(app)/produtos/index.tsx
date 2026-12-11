@@ -14,6 +14,7 @@ import { colors, spacing, typography } from '../../../src/theme'
 import type { Product } from '@addere/types'
 import { fmtMoeda, fmtQtd } from '../../../src/utils/format'
 import { catalogPrice, portfolioUfs } from '../../../src/utils/ufPrices'
+import { searchNotice } from '../../../src/utils/localSearch'
 
 function ProductCard({ product, ufs }: { product: Product; ufs: string[] }) {
   const stockNum = Number(product.stock)
@@ -50,7 +51,16 @@ function ProductCard({ product, ufs }: { product: Product; ufs: string[] }) {
 export default function ProdutosScreen() {
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search)
-  const { data: products, isLoading, refetch } = useCatalog(debouncedSearch || undefined)
+  const {
+    data: products,
+    isLoading,
+    refetch,
+    isLocalSearch,
+    isTruncated,
+  } = useCatalog(debouncedSearch || undefined)
+  // Sem sinal, a busca é no que está salvo; sem termo, a lista pode ter vindo
+  // cortada no teto da API (plano 036)
+  const notice = searchNotice({ term: debouncedSearch, isLocalSearch, isTruncated })
   // Preço pela UF dos clientes do vendedor — a mesma lista (e cache) da aba Clientes
   const { data: customers } = useClientes()
   const ufs = useMemo(() => portfolioUfs(customers), [customers])
@@ -66,6 +76,8 @@ export default function ProdutosScreen() {
           onClear={() => setSearch('')}
         />
       </View>
+
+      {notice && <Text style={s.notice}>{notice}</Text>}
 
       {isLoading ? (
         <LoadingState style={{ marginTop: spacing.lg }} />
@@ -129,5 +141,12 @@ const s = StyleSheet.create({
     fontFamily: typography.fontFamily.body,
     fontSize: 12,
     color: colors.neutral.textSub,
+  },
+  notice: {
+    fontFamily: typography.fontFamily.body,
+    fontSize: 13,
+    color: colors.neutral.textSub,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
   },
 })

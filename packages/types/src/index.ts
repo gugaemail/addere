@@ -227,6 +227,12 @@ export interface CondPag {
 
 // ─── Customer ──────────────────────────────────────────────────────────────
 
+/**
+ * Teto da lista completa de GET /customers e GET /products (plano 036). O app
+ * avisa quando a lista sem termo veio cortada nele: o resto só aparece buscando.
+ */
+export const LIST_LIMIT = 500
+
 export interface Customer {
   id: string
   protheusCode: string | null

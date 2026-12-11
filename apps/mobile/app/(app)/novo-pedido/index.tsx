@@ -12,6 +12,7 @@ import { usePlan } from '../../../src/hooks/useIntel'
 import { useDebouncedValue } from '../../../src/hooks/useDebounce'
 import { logsImplicitVisit, submitOrder, startOrderSession } from '../../../src/utils/createOrder'
 import { cartFromMix, parseMixParam } from '../../../src/utils/orderPrefill'
+import { searchNotice } from '../../../src/utils/localSearch'
 import { generateUuid } from '../../../src/utils/uuid'
 import { useTransportadoras } from '../../../src/hooks/useTransportadoras'
 import { useCondPags } from '../../../src/hooks/useCondPags'
@@ -85,8 +86,15 @@ function Step1({
 }) {
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search)
-  const { data: customers, isLoading: loadingCustomers } = useClientes(debouncedSearch || undefined)
+  const {
+    data: customers,
+    isLoading: loadingCustomers,
+    isLocalSearch,
+    isTruncated,
+  } = useClientes(debouncedSearch || undefined)
   const { data: branches, isLoading: loadingBranches } = useBranches()
+  // Busca sem sinal ou lista cortada no teto da API (plano 036)
+  const notice = searchNotice({ term: debouncedSearch, isLocalSearch, isTruncated })
 
   if (selectedCustomer) {
     return (
@@ -139,6 +147,7 @@ function Step1({
         onClear={() => setSearch('')}
         leftElement={<Search size={16} color={colors.neutral.placeholder} strokeWidth={1.5} />}
       />
+      {notice && <Text style={styles.searchNotice}>{notice}</Text>}
       {loadingCustomers ? (
         <LoadingState />
       ) : (
@@ -199,7 +208,15 @@ function Step2({
 }) {
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search)
-  const { data: products, isLoading, isFromCache } = useCatalog(debouncedSearch || undefined)
+  const {
+    data: products,
+    isLoading,
+    isFromCache,
+    isLocalSearch,
+    isTruncated,
+  } = useCatalog(debouncedSearch || undefined)
+  // Busca sem sinal ou lista cortada no teto da API (plano 036)
+  const notice = searchNotice({ term: debouncedSearch, isLocalSearch, isTruncated })
 
   function addToCart(product: Product) {
     const existing = cart.find((i) => i.productId === product.id)
@@ -276,6 +293,8 @@ function Step2({
           </ScrollView>
         </View>
       )}
+
+      {notice && <Text style={styles.searchNotice}>{notice}</Text>}
 
       {isLoading ? (
         <LoadingState />
@@ -899,6 +918,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.neutral.textSub,
     marginTop: spacing.xs,
+  },
+  searchNotice: {
+    fontFamily: typography.fontFamily.body,
+    fontSize: 12,
+    color: colors.neutral.textSub,
+    marginBottom: spacing.sm,
   },
   cartBox: {
     backgroundColor: colors.brand.tint,

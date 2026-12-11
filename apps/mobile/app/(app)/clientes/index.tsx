@@ -14,6 +14,7 @@ import { isCustomerBlocked, type Customer } from '@addere/types'
 import { formatDocument, formatPhone } from '../../../src/utils/format'
 import { useCustomerSignals } from '../../../src/hooks/useIntel'
 import { parseIntelStatusParam } from '../../../src/utils/customerStatus'
+import { searchNotice } from '../../../src/utils/localSearch'
 import { StatusPill } from '../../../src/components/intel/StatusPill'
 
 function ClienteItem({ customer, onPress }: { customer: Customer; onPress: () => void }) {
@@ -39,7 +40,16 @@ export default function ClientesScreen() {
   const router = useRouter()
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search)
-  const { data: customers, isLoading, refetch } = useClientes(debouncedSearch || undefined)
+  const {
+    data: customers,
+    isLoading,
+    refetch,
+    isLocalSearch,
+    isTruncated,
+  } = useClientes(debouncedSearch || undefined)
+  // Sem sinal, a busca é no que está salvo; sem termo, a lista pode ter vindo
+  // cortada no teto da API (plano 036)
+  const notice = searchNotice({ term: debouncedSearch, isLocalSearch, isTruncated })
 
   // Filtro por status do motor (E13): atalho "Quem está esfriando?" do Hoje.
   // Derivado do parâmetro, nunca copiado para estado: a aba fica montada, então
@@ -96,6 +106,8 @@ export default function ClientesScreen() {
           </TouchableOpacity>
         </View>
       )}
+
+      {!statusFilter && notice && <Text style={s.notice}>{notice}</Text>}
 
       {statusFilter && filteredSignals ? (
         <FlatList
@@ -202,5 +214,12 @@ const s = StyleSheet.create({
     fontSize: typography.size.sm,
     color: colors.neutral.textSub,
     marginTop: spacing.xs,
+  },
+  notice: {
+    fontFamily: typography.fontFamily.body,
+    fontSize: typography.size.sm,
+    color: colors.neutral.textSub,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
   },
 })
