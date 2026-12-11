@@ -10,7 +10,7 @@ import { mergeIntelligenceConfig } from '../admin/config.routes'
 import { publishedContracts, syncContract } from '../sync/contract-sync.service'
 import { captureGoals } from '../sync/goals.service'
 import { getJobHandler } from './registry'
-import { updateRunMetadata } from './run-job'
+import { extendLock, LOCK_MINUTES, updateRunMetadata } from './run-job'
 import { purgeCompany } from './purge'
 
 interface StepResult {
@@ -43,6 +43,9 @@ export async function nightlyHandler(companyId: string, runId: string): Promise<
       steps.push({ step, ok: false, error: (err as Error).message.slice(0, 300) })
     }
     await updateRunMetadata(runId, { steps }).catch(() => undefined)
+    // Batimento (plano 038): a trava do noturno vale 60 min e renova a cada
+    // passo. Falha de banco aqui não derruba o job: no pior caso a trava vence
+    await extendLock(runId, LOCK_MINUTES.NIGHTLY!).catch(() => undefined)
   }
 
   // 1. Sync dos contratos: diários + semanais (domingo) + os de refresh (janela 7d).
