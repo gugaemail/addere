@@ -154,6 +154,21 @@ describe('discardItem', () => {
   })
 })
 
+// Plano 030: o pedido recusado tem saída na tela Pendentes
+describe('discardItem — pedido esgotado', () => {
+  it('tira o pedido que o app parou de tentar e para de contá-lo', () => {
+    const keep = getStore().enqueue('order', { customerId: 'c1' })
+    const drop = getStore().enqueue('order', { customerId: 'c2' })
+    getStore().markFailedPermanently(drop, 'Um ou mais produtos não foram encontrados')
+    expect(selectPendingCount(getStore())).toBe(1)
+
+    getStore().discardItem(drop)
+
+    expect(useSyncStore.getState().queue.map((i) => i.id)).toEqual([keep])
+    expect(selectPendingCount(getStore())).toBe(1)
+  })
+})
+
 // Plano 017: empresa suspensa não é falha do item
 describe('requeue', () => {
   it('volta o item a pending com o erro, sem somar tentativa', () => {

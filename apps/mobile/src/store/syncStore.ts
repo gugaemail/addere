@@ -43,7 +43,11 @@ interface SyncStoreState {
   requeue: (id: string, error: string) => void
   setNetworkAvailable: (available: boolean) => void
   clearSynced: () => void
-  /** Tira um item da fila de vez — a tela só oferece para o que não é pedido */
+  /**
+   * Tira um item da fila de vez — a tela oferece para o que o app parou de
+   * tentar; no pedido, com confirmação explícita de que ele não foi gravado
+   * (plano 030)
+   */
   discardItem: (id: string) => void
   setIsSyncing: (value: boolean) => void
   setLastSyncAt: (at: string) => void
