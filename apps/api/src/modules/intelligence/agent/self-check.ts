@@ -1,5 +1,7 @@
-// Self-check determinístico da resposta do LLM (E6, doc §5.2) — puro.
+// Self-check determinístico da resposta do LLM (E6, doc §5.2) — puro (a única
+// leitura de fora é a flag dos inteiros exatos, do plano 043).
 // Falhou → regenera 1×; falhou de novo → entrega só-motor (sem texto).
+import { env } from '../../../lib/env'
 
 /** Prefixo do rodapé de frescor — o prompt exige, o self-check desconta. */
 export const FRESHNESS_PREFIX = 'Dados sincronizados: '
@@ -274,8 +276,23 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function numberMatches(cited: CitedNumber, facts: number[]): boolean {
+/**
+ * Inteiro abaixo de mil nos fatos é contagem, dia, posição ou percentual
+ * redondo: citado sem "mil"/"k", tem de ser exato (plano 043). Dinheiro a
+ * partir de mil, fato com casa decimal e valor abreviado seguem com a folga.
+ */
+const EXACT_INTEGER_BELOW = 1000
+
+function numberMatches(cited: CitedNumber, facts: number[], strictIntegers: boolean): boolean {
   return facts.some((fact) => {
+    if (
+      strictIntegers &&
+      cited.slack === 0 &&
+      Number.isInteger(fact) &&
+      Math.abs(fact) < EXACT_INTEGER_BELOW
+    ) {
+      return cited.value === fact
+    }
     const tolerance = Math.max(1, Math.abs(fact) * 0.01, cited.slack) // arredondamento (§5.2)
     return Math.abs(cited.value - fact) <= tolerance
   })
@@ -291,7 +308,17 @@ function sentencesWith(text: string, pseudonym: string): string[] {
   )
 }
 
-export function selfCheck(text: string, facts: SelfCheckFacts): SelfCheckResult {
+export interface SelfCheckOptions {
+  /** Inteiro abaixo de mil exato (plano 043); sem valor, vale a flag do ambiente */
+  strictIntegers?: boolean
+}
+
+export function selfCheck(
+  text: string,
+  facts: SelfCheckFacts,
+  opts: SelfCheckOptions = {}
+): SelfCheckResult {
+  const strictIntegers = opts.strictIntegers ?? env.INTEL_SELFCHECK_STRICT_INTEGERS === 'true'
   const violations: string[] = []
   const known = new Map(facts.customers.map((c) => [c.pseudonym, c]))
 
@@ -350,7 +377,7 @@ export function selfCheck(text: string, facts: SelfCheckFacts): SelfCheckResult 
   // 3. Todo número citado existe nos fatos (tolerância de arredondamento)…
   const allNumbers = [...facts.numbers, ...facts.customers.flatMap((c) => c.numbers ?? [])]
   for (const cited of citedNumbers(scannable)) {
-    if (!numberMatches(cited, allNumbers)) {
+    if (!numberMatches(cited, allNumbers, strictIntegers)) {
       violations.push(`número fora dos fatos: ${cited.value}`)
     }
   }
@@ -363,7 +390,10 @@ export function selfCheck(text: string, facts: SelfCheckFacts): SelfCheckResult 
     if (!customer?.numbers) continue
     const allowed = [...customer.numbers, ...facts.numbers]
     for (const cited of citedNumbers(sentence)) {
-      if (numberMatches(cited, allNumbers) && !numberMatches(cited, allowed)) {
+      if (
+        numberMatches(cited, allNumbers, strictIntegers) &&
+        !numberMatches(cited, allowed, strictIntegers)
+      ) {
         violations.push(`número de outro cliente em ${customer.pseudonym}: ${cited.value}`)
       }
     }

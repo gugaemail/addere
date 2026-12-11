@@ -76,13 +76,8 @@ export default async function usersRoutes(app: FastifyInstance) {
         return reply.status(400).send({ message: result.error.errors[0].message })
       }
 
-      // Só o SUPERADMIN promove alguém a administrador
-      if (request.user.role !== 'SUPERADMIN' && result.data.role === 'ADMIN') {
-        return reply
-          .status(403)
-          .send({ message: 'Apenas o super administrador pode criar administradores' })
-      }
-
+      // Quem mexe em quem (inclusive a promoção a administrador) é regra do
+      // user-admin-guard, chamado pelo serviço (plano 023)
       return reply.send(await updateUserById(id, result.data, request.user))
     }
   )

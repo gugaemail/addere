@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { FIELD_REGISTRY_KEYS } from '@addere/types'
 import { clientProfileSchema } from '../billing/billing.schema'
+import { isReservedVendorCode } from '../../lib/vendor-code'
 
 // Códigos Protheus interpolados nos placeholders {{FILIAL}}/{{VENDEDOR}} das
 // consultas SQL da camada de Inteligência — formato restrito por segurança (E2)
@@ -56,7 +57,10 @@ export const createCompanyUserSchema = z
     email: z.string().email(),
     password: z.string().min(8),
     role: z.enum(['ADMIN', 'SALESPERSON']),
-    idVendProt: protheusCode.optional().nullable(),
+    idVendProt: protheusCode
+      .optional()
+      .nullable()
+      .refine((v) => !isReservedVendorCode(v), 'Código de vendedor reservado pelo sistema'),
   })
   .merge(vendorProfileSchema)
 

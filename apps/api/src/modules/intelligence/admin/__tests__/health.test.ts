@@ -3,6 +3,7 @@ import {
   computeFreshness,
   computeHealthyPct,
   fixesToCsv,
+  llmMonthStart,
   nextNightlyAt,
   parseRunSteps,
 } from '../health.service'
@@ -26,6 +27,20 @@ describe('nextNightlyAt', () => {
     // 12:00 UTC = 09:00 BRT — já passou das 03h
     const next = nextNightlyAt(new Date('2026-08-21T12:00:00Z'), 3)
     expect(next.toISOString()).toBe('2026-08-22T06:00:00.000Z')
+  })
+})
+
+describe('llmMonthStart', () => {
+  it('conta o mês de São Paulo: 22h de 30/11 ainda é novembro', () => {
+    expect(llmMonthStart(new Date('2026-12-01T01:00:00Z')).toISOString()).toBe(
+      '2026-11-01T03:00:00.000Z'
+    )
+  })
+
+  it('0h de 01/12 em São Paulo já é dezembro', () => {
+    expect(llmMonthStart(new Date('2026-12-01T03:00:00Z')).toISOString()).toBe(
+      '2026-12-01T03:00:00.000Z'
+    )
   })
 })
 

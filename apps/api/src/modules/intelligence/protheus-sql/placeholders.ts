@@ -4,6 +4,7 @@
 // Regra de segurança (§2.7/E2 do plano): só valores gerados pelo Addere entram
 // no SQL, e mesmo eles passam por regex estrita + escape de aspas. Nunca
 // concatenar input de usuário.
+import { saoPauloYmdCompact } from '@addere/types'
 
 export type PlaceholderName =
   | 'FILIAL'
@@ -198,12 +199,5 @@ export function emptyPreviewHint(sql: string, values: PlaceholderValues): string
 
 /** Data civil em America/Sao_Paulo no formato YYYYMMDD (dia do plano — §8 timezone). */
 export function formatDateYmdSaoPaulo(date: Date): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date)
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
-  return `${get('year')}${get('month')}${get('day')}`
+  return saoPauloYmdCompact(date)
 }

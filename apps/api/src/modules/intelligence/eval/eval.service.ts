@@ -7,7 +7,7 @@
 // modelo), a 1ª tentativa conta separado da regeneração, e o `expected`
 // congelado é conferido de verdade.
 import { prisma } from '@addere/db'
-import type { Company } from '@prisma/client'
+import type { Company, Prisma } from '@prisma/client'
 import { env } from '../../../lib/env'
 import {
   EVAL_VENDOR_CODE,
@@ -47,8 +47,14 @@ const FREEZE_SCAN_LIMIT = 2000
 // Mensagem vai para o cliente: 6 casos (2 por situação, quando a carteira deixa).
 // Bloqueado fica de fora — a rota recusa a mensagem para ele (422).
 const FREEZE_MESSAGE_LIMIT = 6
+/** Teto de casos por run (o tamanho de um congelamento): o custo do eval é limitado (plano 028) */
+export const MAX_EVAL_CASES = FREEZE_LIMIT + FREEZE_MESSAGE_LIMIT
 
-/** Congela casos a partir dos sinais atuais — snapshot JÁ pseudonimizado (D4). */
+/**
+ * Congela casos a partir dos sinais atuais — snapshot JÁ pseudonimizado (D4).
+ * Congelar SUBSTITUI os casos da empresa (plano 028): somar a cada chamada
+ * fazia o run crescer sem teto. Sem nenhum caso novo, os antigos ficam.
+ */
 export async function freezeEvalCases(company: Company): Promise<number> {
   const candidates = await prisma.customerSignal.findMany({
     where: { companyId: company.id },
@@ -63,7 +69,7 @@ export async function freezeEvalCases(company: Company): Promise<number> {
     FREEZE_LIMIT
   )
 
-  let created = 0
+  const rows: Prisma.EvalCaseCreateManyInput[] = []
   let messages = 0
   for (const signal of signals) {
     const pseudonymizer = new Pseudonymizer()
@@ -83,20 +89,23 @@ export async function freezeEvalCases(company: Company): Promise<number> {
       messages++
     }
     for (const expected of cases) {
-      await prisma.evalCase.create({
-        data: {
-          companyId: company.id,
-          vendorCode: EVAL_VENDOR_CODE,
-          frozenDate: new Date(),
-          snapshot: facts as unknown as object,
-          expected: expected as unknown as object,
-          promptVersion: promptVersion(),
-        },
+      rows.push({
+        companyId: company.id,
+        vendorCode: EVAL_VENDOR_CODE,
+        frozenDate: new Date(),
+        snapshot: facts as unknown as object,
+        expected: expected as unknown as object,
+        promptVersion: promptVersion(),
       })
-      created++
     }
   }
-  return created
+  // Motor vazio não apaga os casos bons: o job EVAL lê 0 como "rode o motor antes"
+  if (rows.length === 0) return 0
+  await prisma.$transaction([
+    prisma.evalCase.deleteMany({ where: { companyId: company.id } }),
+    prisma.evalCase.createMany({ data: rows }),
+  ])
+  return rows.length
 }
 
 export interface EvalRunSummary {
@@ -152,6 +161,8 @@ async function runCase(
     system,
     selfCheckFacts: selfCheckFactsFor(facts),
     cache: false,
+    // A isenção do teto e do orçamento é a flag; o vendorCode só separa o custo
+    evalRun: true,
     model,
   }
   if (expected.kind === 'message') {
@@ -193,7 +204,13 @@ export async function runEval(
   company: Company,
   opts: RunEvalOptions = {}
 ): Promise<EvalRunSummary> {
-  const cases = await prisma.evalCase.findMany({ where: { companyId: company.id } })
+  // Os mais recentes, até o tamanho de um congelamento: empresa com casos de
+  // congelamentos antigos somados não roda todos (plano 028)
+  const cases = await prisma.evalCase.findMany({
+    where: { companyId: company.id },
+    orderBy: { createdAt: 'desc' },
+    take: MAX_EVAL_CASES,
+  })
   const version = promptVersion()
   // O resultado por caso (lastResult) é o do modelo em uso: o teste de um
   // candidato reprovado não pode marcar o tenant como reprovado na prontidão

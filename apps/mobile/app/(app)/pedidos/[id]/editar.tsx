@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { View, Text, StyleSheet, Alert, FlatList } from 'react-native'
+import { View, Text, StyleSheet, Alert, FlatList, Keyboard } from 'react-native'
 import { useLocalSearchParams, Stack, useRouter } from 'expo-router'
 import { Plus, Minus, Search } from 'lucide-react-native'
 import { usePedido, useAtualizarPedido } from '../../../../src/hooks/usePedidos'
@@ -121,6 +121,9 @@ export default function EditarPedidoScreen() {
   }
 
   function handleSave() {
+    // Fecha o teclado antes de validar (plano 021): o carrinho já tem o último
+    // valor digitado (o editor grava a cada mudança)
+    Keyboard.dismiss()
     const result = validate({ cart, transportadora, condPag, mennota, notes })
     setErrors(result.errors)
     if (!result.ok) return

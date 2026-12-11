@@ -2,6 +2,7 @@
 // app, em qualquer recorte. Puro: testado em __tests__/seller-goal.test.ts.
 import type { TeamSellerGoal } from '@/hooks/useIntel'
 import { brl } from './intel-helpers'
+import { SAO_PAULO_TZ } from '@addere/types'
 
 const MONTHS = [
   'janeiro',
@@ -42,7 +43,7 @@ function capturedLabel(iso: string | null): string | null {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return null
   const parts = new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Sao_Paulo',
+    timeZone: SAO_PAULO_TZ,
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',

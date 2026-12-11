@@ -100,6 +100,35 @@ describe('tickIntelScheduler — resiliência', () => {
   })
 })
 
+// Plano 038: o noturno sincroniza também os contratos REFRESH. Sem contar o
+// noturno como sync, o REFRESH que esperou a faixa rodaria logo depois dele
+describe('tickIntelScheduler — o noturno conta como sync do REFRESH', () => {
+  afterEach(() => resetPrismaMock())
+
+  it('NIGHTLY iniciado há 10 min e REFRESH há 5 h (a cada 4 h): o REFRESH não vence', async () => {
+    const now = at('2026-08-21T12:00:00Z') // 9h BRT
+    prismaMock.company.findMany.mockResolvedValue([
+      { id: 'c1', intelligenceConfig: { syncHour: 3, syncEveryHours: 4 }, accessBlockedAt: null },
+    ])
+    const lastRuns: Record<string, Date> = {
+      NIGHTLY: at('2026-08-21T11:50:00Z'),
+      REFRESH: at('2026-08-21T07:00:00Z'),
+    }
+    prismaMock.intelJobRun.findFirst.mockImplementation(
+      async (args: { where: { job: unknown } }) =>
+        typeof args.where.job === 'string' && lastRuns[args.where.job]
+          ? { startedAt: lastRuns[args.where.job] }
+          : null
+    )
+
+    await tickIntelScheduler(now)
+
+    // Nenhum job sai: nem trava lida, nem execução criada
+    expect(prismaMock.intelJobLock.findUnique).not.toHaveBeenCalled()
+    expect(prismaMock.intelJobRun.create).not.toHaveBeenCalled()
+  })
+})
+
 describe('tickIntelScheduler — queda de conexão com o banco (ADDERE-API-8)', () => {
   const unreachable = () =>
     Object.assign(new Error("Can't reach database server at `ep-x-pooler.neon.tech:5432`"), { code: 'P1001' })

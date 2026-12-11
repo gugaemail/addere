@@ -19,6 +19,7 @@ import { resolveCompanyAccess } from '../../lib/company-access'
 import { authenticate } from '../../middleware/authenticate'
 import { getEffectivePermissions } from '../permissions/permissions.service'
 import { findPendingDocument } from '../billing/me.service'
+import { isBrowserRequest, warnIfOriginWithoutBrowserAgent } from './browser-client'
 import { prisma } from '@addere/db'
 
 const COOKIE_NAME = 'refreshToken'
@@ -59,6 +60,11 @@ export default async function authRoutes(app: FastifyInstance) {
       },
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
+      warnIfOriginWithoutBrowserAgent(request)
+      // Navegador (requisição com Origin) não recebe o refresh token no corpo,
+      // só no cookie httpOnly — atrás de flag (plano 044)
+      const hideFromBody =
+        env.AUTH_HIDE_REFRESH_FROM_BROWSER === 'true' && isBrowserRequest(request)
       const result = loginSchema.safeParse(request.body)
       if (!result.success) {
         return reply
@@ -81,7 +87,9 @@ export default async function authRoutes(app: FastifyInstance) {
 
         return reply.send({
           accessToken,
-          refreshToken, // mobile persiste no SecureStore para biometria
+          // mobile persiste no SecureStore para biometria; navegador recebe só
+          // no cookie (plano 044)
+          ...(hideFromBody ? {} : { refreshToken }),
           user: {
             id: user.id,
             name: user.name,
@@ -92,7 +100,12 @@ export default async function authRoutes(app: FastifyInstance) {
           },
         })
       } catch (err) {
-        return reply.status(401).send({ message: (err as Error).message })
+        // AppError (credencial, token, usuário inativo) responde como antes; o
+        // resto vai ao handler global (500 genérico + log) — plano 032
+        if (err instanceof AppError) {
+          return reply.status(err.statusCode).send({ message: err.message })
+        }
+        throw err
       }
     }
   )
@@ -113,6 +126,11 @@ export default async function authRoutes(app: FastifyInstance) {
       },
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
+      warnIfOriginWithoutBrowserAgent(request)
+      // A regra é "navegador", não "veio do cookie": o app também renova só
+      // com o cookie e grava o token do corpo (plano 044)
+      const hideFromBody =
+        env.AUTH_HIDE_REFRESH_FROM_BROWSER === 'true' && isBrowserRequest(request)
       // Token no corpo (mobile/biometria) tem prioridade sobre o cookie (web):
       // o app RN também guarda o cookie da sessão e o envia junto, então dar
       // prioridade ao cookie fazia a checagem de CSRF barrar o refresh do app.
@@ -143,9 +161,14 @@ export default async function authRoutes(app: FastifyInstance) {
 
         reply.setCookie(COOKIE_NAME, newToken, cookieOptions(isProduction))
 
-        return reply.send({ accessToken, refreshToken: newToken })
+        return reply.send(hideFromBody ? { accessToken } : { accessToken, refreshToken: newToken })
       } catch (err) {
-        return reply.status(401).send({ message: (err as Error).message })
+        // AppError (credencial, token, usuário inativo) responde como antes; o
+        // resto vai ao handler global (500 genérico + log) — plano 032
+        if (err instanceof AppError) {
+          return reply.status(err.statusCode).send({ message: err.message })
+        }
+        throw err
       }
     }
   )
@@ -293,7 +316,12 @@ export default async function authRoutes(app: FastifyInstance) {
         await resetPassword(result.data.token, result.data.newPassword)
         return reply.send({ message: 'Senha redefinida com sucesso.' })
       } catch (err) {
-        return reply.status(400).send({ message: (err as Error).message })
+        // AppError (credencial, token, usuário inativo) responde como antes; o
+        // resto vai ao handler global (500 genérico + log) — plano 032
+        if (err instanceof AppError) {
+          return reply.status(err.statusCode).send({ message: err.message })
+        }
+        throw err
       }
     }
   )

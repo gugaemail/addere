@@ -7,25 +7,30 @@ import type { FastifyInstance } from 'fastify'
 
 vi.mock('@addere/db', async () => (await import('../../../test-utils/prisma-mock')).mockDb())
 
-vi.mock('../auth.service', () => ({
-  loginUser: vi.fn(),
-  createRefreshToken: vi.fn(async () => 'novo-refresh-token'),
-  rotateRefreshToken: vi.fn(async (token: string) => {
-    if (token !== TOKEN_VALIDO) throw new Error('Refresh token inválido ou expirado')
-    return {
-      user: {
-        id: 'user-1',
-        email: 'vendedor@addere.test',
-        role: 'SALESPERSON',
-        companyId: 'company-1',
-      },
-      newToken: 'novo-refresh-token',
-    }
-  }),
-  revokeRefreshToken: vi.fn(),
-  forgotPassword: vi.fn(),
-  resetPassword: vi.fn(),
-}))
+// O serviço real lança AppError(401) para token inválido (plano 032): erro
+// que não é AppError vai ao handler global como 500
+vi.mock('../auth.service', async () => {
+  const { AppError } = await import('../../../lib/errors')
+  return {
+    loginUser: vi.fn(),
+    createRefreshToken: vi.fn(async () => 'novo-refresh-token'),
+    rotateRefreshToken: vi.fn(async (token: string) => {
+      if (token !== TOKEN_VALIDO) throw new AppError(401, 'Refresh token inválido ou expirado')
+      return {
+        user: {
+          id: 'user-1',
+          email: 'vendedor@addere.test',
+          role: 'SALESPERSON',
+          companyId: 'company-1',
+        },
+        newToken: 'novo-refresh-token',
+      }
+    }),
+    revokeRefreshToken: vi.fn(),
+    forgotPassword: vi.fn(),
+    resetPassword: vi.fn(),
+  }
+})
 
 vi.mock('../../permissions/permissions.service', () => ({
   getEffectivePermissions: vi.fn(async () => []),

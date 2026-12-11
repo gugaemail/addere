@@ -2,6 +2,7 @@
 import { prisma } from '@addere/db'
 import type { Company } from '@prisma/client'
 import type { GeoPrecision, HealthReport, IntelJob, IntelJobRunStatus, IntelligenceConfig } from '@addere/types'
+import { saoPauloInstant, saoPauloMonthStart, zonedParts } from '@addere/types'
 import { mergeIntelligenceConfig } from './config.routes'
 import { summarizeAgentCalls } from '../agent/call-stats'
 
@@ -95,22 +96,21 @@ export function computeHealthyPct(components: number[]): number {
   return Math.round(mean)
 }
 
-/** Próximo noturno em São Paulo (UTC-3 fixo desde 2019, sem horário de verão). */
+/**
+ * Início do "uso de IA no mês": 0h de São Paulo do dia 1, como na Gestão e no
+ * orçamento (limits.ts). Em UTC, o mês começava às 21h do último dia do mês
+ * anterior (plano 037).
+ */
+export function llmMonthStart(now: Date): Date {
+  return saoPauloMonthStart(now)
+}
+
+/** Próximo noturno em São Paulo (deslocamento pelo Intl, plano 037). */
 export function nextNightlyAt(now: Date, syncHour: number): Date {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(now)
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
-  const hh = String(syncHour).padStart(2, '0')
-  const today = new Date(`${get('year')}-${get('month')}-${get('day')}T${hh}:00:00-03:00`)
-  return Number(get('hour')) < syncHour
-    ? today
-    : new Date(today.getTime() + 24 * 60 * 60 * 1000)
+  const p = zonedParts(now)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const today = saoPauloInstant(`${p.year}-${pad(p.month)}-${pad(p.day)}`, `${pad(syncHour)}:00`)
+  return p.hour < syncHour ? today : new Date(today.getTime() + 24 * 60 * 60 * 1000)
 }
 
 export interface ProtheusFixItem {
@@ -206,7 +206,7 @@ export async function buildHealthReport(
   // ─── Uso de LLM no mês (custo) e gerações do agente (plano 012) ───
   // Do registro de chamadas, não do cache: o PURGE apaga o cache quando ele
   // expira (4 h), e o "mês" mostrava cerca de um dia. Chamada = ida ao modelo.
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+  const monthStart = llmMonthStart(now)
   const [llm, agentCalls] = await Promise.all([
     prisma.intelLlmCall.aggregate({
       where: { companyId, createdAt: { gte: monthStart } },

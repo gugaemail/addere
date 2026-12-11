@@ -9,7 +9,7 @@ import type {
   CondPag,
 } from '@prisma/client'
 import { unprocessable } from '../../lib/errors'
-import { formatDateDDMMYYYY } from './utils'
+import { formatDateDDMMYYYYSaoPaulo } from './utils'
 
 export type OrderWithRelations = Order & {
   branch: Branch
@@ -31,7 +31,7 @@ export function buildOrderPayload(order: OrderWithRelations) {
   if (!order.user.idVendProt)
     throw unprocessable('Vendedor sem código Protheus configurado (idVendProt)')
 
-  const emissaoStr = formatDateDDMMYYYY(order.emissao ?? new Date())
+  const emissaoStr = formatDateDDMMYYYYSaoPaulo(order.emissao ?? new Date())
 
   const itens = order.items.map((item) => {
     if (!item.product.protheusCode)

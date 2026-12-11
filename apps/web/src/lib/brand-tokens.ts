@@ -17,7 +17,8 @@ export const BRAND = {
 } as const
 
 // Neutros e variações usados apenas no e-mail HTML (sem tema dark, sem CSS vars).
-// Mantidos aqui para que WeeklyPilotReport.tsx não precise de hex inline.
+// O relatório do piloto saiu do painel: os e-mails da API usam
+// `apps/api/src/lib/email-layout.ts`.
 export const EMAIL_PALETTE = {
   white: '#FFFFFF',
   textPrimary: BRAND.navy,

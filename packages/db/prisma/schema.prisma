@@ -1,5 +1,5 @@
 // Prisma schema — Addere ERP Mobile
-// Banco: PostgreSQL | ORM: Prisma 5
+// Banco: PostgreSQL | ORM: Prisma 6
 
 generator client {
   provider = "prisma-client-js"
@@ -112,6 +112,7 @@ model Company {
   syncCursors           IntelSyncCursor[]
   intelGoalSnapshots    GoalSnapshot[]
   intelJobRuns          IntelJobRun[]
+  intelJobLocks         IntelJobLock[]
   customerSignals       CustomerSignal[]
   visitPlans            VisitPlan[]
   visits                Visit[]
@@ -322,6 +323,8 @@ model Customer {
   @@unique([companyId, document])
   @@index([companyId, active])
   @@index([companyId, name])
+  // Carteira do vendedor: app, plano do dia, perdas e lista do celular (plano 045)
+  @@index([companyId, vendorCode])
   @@map("customers")
 }
 
@@ -411,6 +414,10 @@ model Order {
   emissao         DateTime? // data de criação do pedido (informada pelo usuário)
   mennota         String? // mensagem para nota fiscal
 
+  // Id gerado no app uma vez por pedido (plano 026): o reenvio da fila depois
+  // de uma resposta perdida devolve o pedido existente em vez de criar outro
+  clientRequestId String?
+
   userId String
   user   User   @relation(fields: [userId], references: [id])
 
@@ -434,6 +441,7 @@ model Order {
 
   items OrderItem[]
 
+  @@unique([companyId, clientRequestId])
   @@index([userId, companyId])
   @@index([companyId, status])
   @@map("orders")
@@ -472,11 +480,13 @@ model OrderItem {
 // ─────────────────────────────────────────
 
 model Pilot {
-  id         String      @id @default(cuid())
-  clientName String
-  startDate  DateTime
-  endDate    DateTime
-  status     PilotStatus @default(ACTIVE)
+  id               String      @id @default(cuid())
+  clientName       String
+  startDate        DateTime
+  endDate          DateTime
+  status           PilotStatus @default(ACTIVE)
+  /// Segunda-feira (ymd, São Paulo) da última semana cujo relatório saiu (plano 040)
+  weeklyReportWeek String?
 
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
@@ -716,6 +726,8 @@ model SalesItem {
   @@id([companyId, orderRef, itemSeq, productCode])
   @@index([companyId, customerCode, loja, date])
   @@index([companyId, vendorCode, date])
+  // Vendas do período da equipe toda: gerente e deleteMany do sync (plano 045)
+  @@index([companyId, date])
   @@map("intel_sales_items")
 }
 
@@ -800,6 +812,23 @@ model IntelJobRun {
 
   @@index([companyId, job, startedAt])
   @@map("intel_job_runs")
+}
+
+/// Trava dos jobs da Inteligência (plano 038): uma linha por empresa e faixa.
+/// NIGHTLY e REFRESH dividem a faixa "NIGHTLY_REFRESH" (sincronizam os mesmos
+/// contratos); os outros jobs usam o próprio nome (o backfill, SYNC, inclusive).
+/// A troca de dona é compare-and-swap.
+model IntelJobLock {
+  companyId   String
+  lane        String
+  runId       String?
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, lane])
+  @@map("intel_job_locks")
 }
 
 // ═════════════════════════════════════════
