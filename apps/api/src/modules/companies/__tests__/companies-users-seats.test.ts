@@ -173,6 +173,8 @@ describe('PATCH /companies/:id/users/:userId/active — caminho 4', () => {
 })
 
 describe('PATCH /companies/:id/users/:userId — caminho 5', () => {
+  // Rebaixar outro ADMIN passou a ser só do SUPERADMIN (plano 023): é ele quem
+  // faz a troca nos dois casos abaixo, e a trava vale do mesmo jeito
   it('ADMIN ativo para vendedor no limite: 409 e ninguém é deslogado', async () => {
     prismaMock.user.findFirst.mockResolvedValue({
       id: TARGET,
@@ -183,7 +185,7 @@ describe('PATCH /companies/:id/users/:userId — caminho 5', () => {
     const res = await app.inject({
       method: 'PATCH',
       url: `/companies/${COMPANY_A}/users/${TARGET}`,
-      headers: auth('adminA'),
+      headers: auth('super'),
       payload: { role: 'SALESPERSON' },
     })
     expect(res.statusCode).toBe(409)
@@ -204,7 +206,7 @@ describe('PATCH /companies/:id/users/:userId — caminho 5', () => {
     const res = await app.inject({
       method: 'PATCH',
       url: `/companies/${COMPANY_A}/users/${TARGET}`,
-      headers: auth('adminA'),
+      headers: auth('super'),
       payload: { role: 'SALESPERSON' },
     })
     expect(res.statusCode).toBe(200)
@@ -231,5 +233,34 @@ describe('PATCH /companies/:id/users/:userId — caminho 5', () => {
     })
     expect(res.statusCode).toBe(200)
     expect(prismaMock.companyContract.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('rotas de usuário da empresa: administrador só pelo SUPERADMIN (plano 023)', () => {
+  const otherAdmin = { id: TARGET, role: 'ADMIN', active: true, companyId: COMPANY_A }
+
+  it('ADMIN não edita outro ADMIN da empresa: 403', async () => {
+    prismaMock.user.findFirst.mockResolvedValue(otherAdmin)
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/companies/${COMPANY_A}/users/${TARGET}`,
+      headers: auth('adminA'),
+      payload: { email: 'tomado@example.com', password: 'senha-nova-123' },
+    })
+    expect(res.statusCode).toBe(403)
+    expect(prismaMock.user.update).not.toHaveBeenCalled()
+  })
+
+  it('ADMIN não desativa outro ADMIN: 403, e ninguém é deslogado', async () => {
+    prismaMock.user.findFirst.mockResolvedValue(otherAdmin)
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/companies/${COMPANY_A}/users/${TARGET}/active`,
+      headers: auth('adminA'),
+      payload: { active: false },
+    })
+    expect(res.statusCode).toBe(403)
+    expect(prismaMock.refreshToken.deleteMany).not.toHaveBeenCalled()
+    expect(prismaMock.user.update).not.toHaveBeenCalled()
   })
 })

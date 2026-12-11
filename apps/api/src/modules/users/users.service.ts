@@ -15,7 +15,7 @@ import {
 } from '../permissions/permissions.service'
 import { assertValidManager, updateUser as updateCompanyUser } from '../companies/companies.service'
 import { writeWithSeatGuard } from '../billing/seat-guard'
-import { assertCanCreateUser } from './user-admin-guard'
+import { assertCanCreateUser, assertCanManageUser } from './user-admin-guard'
 
 const userSelect = {
   id: true,
@@ -248,6 +248,7 @@ export async function toggleUserActive(id: string, requester: JwtPayload) {
   const where = requester.role === 'SUPERADMIN' ? { id } : { id, companyId: requester.companyId }
   const user = await prisma.user.findFirst({ where })
   if (!user) throw notFound('Usuário não encontrado')
+  assertCanManageUser(requester, user, { active: !user.active })
 
   // Ao desativar, invalida todas as sessões ativas
   if (user.active) {
@@ -277,10 +278,14 @@ export async function updateUserById(id: string, input: UpdateUserInput, request
   })
   if (!target) throw notFound('Usuário não encontrado')
 
-  // Usuário sem empresa só o SUPERADMIN alcança (é o caso do próprio SUPERADMIN)
-  if (requester.role !== 'SUPERADMIN' && target.companyId !== requester.companyId) {
-    throw forbidden('Não é permitido editar usuários de outra empresa')
-  }
+  // Quem mexe em quem (plano 023), antes de qualquer escrita — inclusive o
+  // vínculo de órfão abaixo. Usuário sem empresa só o SUPERADMIN alcança (é o
+  // caso do próprio SUPERADMIN). O updateCompanyUser confere de novo.
+  assertCanManageUser(
+    requester,
+    { id, role: target.role, companyId: target.companyId },
+    { role: input.role, email: input.email, password: input.password }
+  )
   const {
     intelManager,
     companyId,
@@ -318,7 +323,7 @@ export async function updateUserById(id: string, input: UpdateUserInput, request
   }
 
   // E-mail trocado para um que já existe: P2002, a mesma mensagem da criação
-  const user = await updateCompanyUser(scopeId, id, profile).catch((err: unknown) => {
+  const user = await updateCompanyUser(scopeId, id, profile, requester).catch((err: unknown) => {
     if (isEmailTaken(err)) throw conflict(EMAIL_TAKEN_MESSAGE)
     throw err
   })

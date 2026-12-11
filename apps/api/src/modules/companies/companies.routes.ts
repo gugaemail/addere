@@ -143,7 +143,8 @@ export default async function companiesRoutes(app: FastifyInstance) {
     companyScoped,
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id, userId } = request.params as { id: string; userId: string }
-      return reply.send(await updateUser(id, userId, updateCompanyUserSchema.parse(request.body)))
+      const input = updateCompanyUserSchema.parse(request.body)
+      return reply.send(await updateUser(id, userId, input, request.user))
     }
   )
 
@@ -154,7 +155,7 @@ export default async function companiesRoutes(app: FastifyInstance) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id, userId } = request.params as { id: string; userId: string }
       const { active } = toggleActiveSchema.parse(request.body)
-      return reply.send(await toggleUserActive(id, userId, active))
+      return reply.send(await toggleUserActive(id, userId, active, request.user))
     }
   )
 

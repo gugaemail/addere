@@ -1,12 +1,19 @@
-import { prisma } from '@addere/db'
+import { prisma, DEFAULT_PERMISSIONS_BY_ROLE } from '@addere/db'
 import bcrypt from 'bcryptjs'
 import type { JwtPayload } from '@addere/types'
 import { encryptCredential } from '../../lib/protheus-crypto'
 import { invalidateToken } from '../sync/protheus.client'
 import { applySchedule, clearSchedule } from '../sync/scheduler'
 import { conflict, notFound, unprocessable } from '../../lib/errors'
-import { applyDefaultPermissions, inTransaction } from '../permissions/permissions.service'
-import { assertCanCreateUser } from '../users/user-admin-guard'
+import {
+  ADMIN_ONLY_PERMISSION_KEYS,
+  applyDefaultPermissions,
+  grantPermissions,
+  inTransaction,
+  invalidateUserPermissions,
+  revokePermissions,
+} from '../permissions/permissions.service'
+import { assertCanCreateUser, assertCanManageUser } from '../users/user-admin-guard'
 import { changedFields, isUniqueViolation, recordBillingEvent } from '../billing/billing-events'
 import type { ClientProfileData } from '../billing/billing.schema'
 import { createClientProfile, PROFILE_KEYS } from '../billing/clients.service'
@@ -335,9 +342,17 @@ export async function createUser(companyId: string, input: CreateUserInput, requ
   )
 }
 
-export async function toggleUserActive(companyId: string, id: string, active: boolean) {
+export async function toggleUserActive(
+  companyId: string,
+  id: string,
+  active: boolean,
+  requester: JwtPayload
+) {
   const exists = await prisma.user.findFirst({ where: { id, companyId } })
   if (!exists) throw notFound('Usuário não encontrado')
+  // Quem mexe em quem (plano 023): antes de deslogar alguém. A empresa do alvo
+  // é a do filtro da consulta acima
+  assertCanManageUser(requester, { id, role: exists.role, companyId }, { active })
   // Ao desativar, invalida todas as sessões ativas
   if (!active) {
     await prisma.refreshToken.deleteMany({ where: { userId: id } })
@@ -362,9 +377,21 @@ export interface UpdateUserInput extends VendorProfileInput {
   idVendProt?: string | null
 }
 
-export async function updateUser(companyId: string, id: string, input: UpdateUserInput) {
+export async function updateUser(
+  companyId: string,
+  id: string,
+  input: UpdateUserInput,
+  requester: JwtPayload
+) {
   const exists = await prisma.user.findFirst({ where: { id, companyId } })
   if (!exists) throw notFound('Usuário não encontrado')
+  // Quem mexe em quem (plano 023): só o SUPERADMIN mexe em administrador. A
+  // empresa do alvo é a do filtro da consulta acima
+  assertCanManageUser(
+    requester,
+    { id, role: exists.role, companyId },
+    { role: input.role, email: input.email, password: input.password }
+  )
   if (input.managerId) await assertValidManager(companyId, input.managerId, id)
   const data: Record<string, unknown> = {}
   if (input.name !== undefined) data.name = input.name
@@ -383,28 +410,45 @@ export async function updateUser(companyId: string, id: string, input: UpdateUse
   // escrita travada: uma troca de ADMIN para vendedor recusada pelo limite de
   // licenças não desloga ninguém (plano 015)
   const sensitiveChange = input.role !== undefined || !!input.password
+  // Troca de papel de fato (o painel repete o papel atual em toda edição)
+  const demoted = exists.role === 'ADMIN' && input.role === 'SALESPERSON'
+  const promoted = exists.role !== 'ADMIN' && input.role === 'ADMIN'
 
-  return writeWithSeatGuard(exists, { ...exists, role: input.role ?? exists.role }, async (db) => {
-    if (sensitiveChange) await db.refreshToken.deleteMany({ where: { userId: id } })
-    return db.user.update({
-      where: { id },
-      data,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        active: true,
-        idVendProt: true,
-        createdAt: true,
-        visitsPerDay: true,
-        vehicle: true,
-        servedCities: true,
-        messageTone: true,
-        managerId: true,
-      },
-    })
-  })
+  const user = await writeWithSeatGuard(
+    exists,
+    { ...exists, role: input.role ?? exists.role },
+    (db) =>
+      inTransaction(db, async (tx) => {
+        if (sensitiveChange) await tx.refreshToken.deleteMany({ where: { userId: id } })
+        // As permissões acompanham o papel (plano 023): o ADMIN rebaixado não
+        // fica com as chaves de administrador, e o promovido (só o SUPERADMIN
+        // chega aqui) ganha as do papel novo
+        if (demoted) await revokePermissions(id, ADMIN_ONLY_PERMISSION_KEYS, tx)
+        if (promoted) await grantPermissions(id, DEFAULT_PERMISSIONS_BY_ROLE.ADMIN ?? [], tx)
+        return tx.user.update({
+          where: { id },
+          data,
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            active: true,
+            idVendProt: true,
+            createdAt: true,
+            visitsPerDay: true,
+            vehicle: true,
+            servedCities: true,
+            messageTone: true,
+            managerId: true,
+          },
+        })
+      })
+  )
+  // Depois do commit: uma leitura concorrente durante a transação pode ter
+  // posto no cache (60 s) as chaves de antes
+  if (demoted || promoted) invalidateUserPermissions(id)
+  return user
 }
 
 // ─── Customers (CRUD por empresa) ────────────────────────────────────────────

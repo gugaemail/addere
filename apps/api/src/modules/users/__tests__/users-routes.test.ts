@@ -24,6 +24,8 @@ const PERMISSIONS_BY_SUB: Record<string, string[]> = {
   'super-1': [],
   'admin-a': ['users.view', 'users.manage'],
   'sales-a': [],
+  // Vendedor que ganhou users.manage: a permissão abre a rota, a guarda limita
+  'sales-manage-a': ['users.manage'],
 }
 
 let app: FastifyInstance
@@ -43,6 +45,12 @@ beforeAll(async () => {
     'sales-a': app.jwt.sign({
       sub: 'sales-a',
       email: 'v@a.com',
+      role: 'SALESPERSON',
+      companyId: COMPANY_A,
+    }),
+    'sales-manage-a': app.jwt.sign({
+      sub: 'sales-manage-a',
+      email: 'vm@a.com',
       role: 'SALESPERSON',
       companyId: COMPANY_A,
     }),
@@ -793,12 +801,13 @@ describe('trava de licenças', () => {
   })
 
   it('caminho 5 pela rota global: ADMIN para Gerente recusa com o código', async () => {
-    // Prova que o catch do PATCH /users/:id repassa o AppError
+    // Prova que o catch do PATCH /users/:id repassa o AppError. Rebaixar outro
+    // ADMIN passou a ser só do SUPERADMIN (plano 023)
     target({ role: 'ADMIN', active: true, companyId: COMPANY_A })
     const res = await app.inject({
       method: 'PATCH',
       url: `/users/${TARGET}`,
-      headers: auth('admin-a'),
+      headers: auth('super-1'),
       payload: { role: 'SALESPERSON', intelManager: true },
     })
     expect(res.statusCode).toBe(409)
@@ -1125,5 +1134,104 @@ describe('POST /users — cópia de permissões e transação (plano 023)', () =
     const txOrder = tx.mock.invocationCallOrder[0]
     expect(txOrder).toBeLessThan(prismaMock.user.create.mock.invocationCallOrder[0])
     expect(txOrder).toBeLessThan(prismaMock.userPermission.createMany.mock.invocationCallOrder[0])
+  })
+})
+
+// Plano 023: só o SUPERADMIN mexe em administrador. O ADMIN edita a si mesmo
+// (sem trocar o perfil) e os vendedores e gerentes da empresa.
+describe('PATCH /users — administrador só pelo SUPERADMIN (plano 023)', () => {
+  const OTHER_ADMIN = '66666666-6666-4666-8666-666666666666'
+  const rows: Record<string, { role: string; active: boolean; companyId: string }> = {
+    'admin-a': { role: 'ADMIN', active: true, companyId: COMPANY_A },
+    [OTHER_ADMIN]: { role: 'ADMIN', active: true, companyId: COMPANY_A },
+  }
+
+  /** findUnique (authenticate e alvo) e findFirst (alvo) com o papel de cada um */
+  beforeEach(() => {
+    prismaMock.user.findUnique.mockImplementation(
+      async (args: { where: { id?: string } }) => rows[args.where.id ?? ''] ?? { active: true }
+    )
+    prismaMock.user.findFirst.mockImplementation(async (args: { where: { id?: string } }) => {
+      const row = rows[args.where.id ?? '']
+      return row ? { id: args.where.id, ...row } : null
+    })
+    prismaMock.user.update.mockImplementation(async (args: { where: { id: string } }) => ({
+      id: args.where.id,
+    }))
+  })
+
+  const patch = (who: string, id: string, payload: Record<string, unknown>) =>
+    app.inject({ method: 'PATCH', url: `/users/${id}`, headers: auth(who), payload })
+  const toggle = (who: string, id: string) =>
+    app.inject({ method: 'PATCH', url: `/users/${id}/active`, headers: auth(who) })
+
+  it('ADMIN não edita outro ADMIN da empresa → 403', async () => {
+    const res = await patch('admin-a', OTHER_ADMIN, { name: 'Outro', email: 'eu@a.com' })
+    expect(res.statusCode).toBe(403)
+    expect(res.json().message).toMatch(/Só a Addere/)
+    expect(prismaMock.user.update).not.toHaveBeenCalled()
+  })
+
+  it('ADMIN edita o próprio nome repetindo o próprio perfil → 200', async () => {
+    const res = await patch('admin-a', 'admin-a', { name: 'Nome Novo', role: 'ADMIN' })
+    expect(res.statusCode).toBe(200)
+    expect(prismaMock.user.update.mock.calls[0][0].data).toMatchObject({ name: 'Nome Novo' })
+  })
+
+  it('ADMIN não troca o próprio perfil → 403', async () => {
+    const res = await patch('admin-a', 'admin-a', { role: 'SALESPERSON' })
+    expect(res.statusCode).toBe(403)
+    expect(res.json().message).toMatch(/próprio perfil/)
+    expect(prismaMock.user.update).not.toHaveBeenCalled()
+  })
+
+  it('ADMIN não desativa a si mesmo → 403, sem deslogar ninguém', async () => {
+    const res = await toggle('admin-a', 'admin-a')
+    expect(res.statusCode).toBe(403)
+    expect(prismaMock.refreshToken.deleteMany).not.toHaveBeenCalled()
+    expect(prismaMock.user.update).not.toHaveBeenCalled()
+  })
+
+  it('ADMIN não desativa outro ADMIN → 403, sem deslogar ninguém', async () => {
+    const res = await toggle('admin-a', OTHER_ADMIN)
+    expect(res.statusCode).toBe(403)
+    expect(prismaMock.refreshToken.deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('vendedor com users.manage não troca e-mail e senha do ADMIN → 403', async () => {
+    const res = await patch('sales-manage-a', 'admin-a', {
+      email: 'meu@a.com',
+      password: 'senha-nova-123',
+    })
+    expect(res.statusCode).toBe(403)
+    expect(prismaMock.user.update).not.toHaveBeenCalled()
+  })
+
+  it('vendedor com users.manage não desativa o ADMIN → 403', async () => {
+    const res = await toggle('sales-manage-a', 'admin-a')
+    expect(res.statusCode).toBe(403)
+  })
+
+  it('SUPERADMIN edita o ADMIN → 200', async () => {
+    const res = await patch('super-1', OTHER_ADMIN, { name: 'Ajustado pela Addere' })
+    expect(res.statusCode).toBe(200)
+  })
+
+  it('SUPERADMIN rebaixa ADMIN a vendedor: as chaves de administrador são revogadas', async () => {
+    const res = await patch('super-1', OTHER_ADMIN, { role: 'SALESPERSON' })
+    expect(res.statusCode).toBe(200)
+    expect(prismaMock.userPermission.deleteMany).toHaveBeenCalledWith({
+      where: { userId: OTHER_ADMIN, permission: { key: { in: [...ADMIN_ONLY_PERMISSION_KEYS] } } },
+    })
+    // Na mesma transação da troca de papel, antes da escrita do usuário
+    const revokeOrder = prismaMock.userPermission.deleteMany.mock.invocationCallOrder[0]
+    expect(revokeOrder).toBeLessThan(prismaMock.user.update.mock.invocationCallOrder[0])
+  })
+
+  it('editar sem trocar o papel não mexe nas chaves de administrador', async () => {
+    const res = await patch('super-1', OTHER_ADMIN, { name: 'Só o nome', role: 'ADMIN' })
+    expect(res.statusCode).toBe(200)
+    expect(prismaMock.userPermission.deleteMany).not.toHaveBeenCalled()
+    expect(prismaMock.userPermission.createMany).not.toHaveBeenCalled()
   })
 })
