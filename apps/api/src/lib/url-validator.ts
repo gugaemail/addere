@@ -75,6 +75,15 @@ export async function assertSafeUrl(url: string, field: string): Promise<void> {
   }
 }
 
+/**
+ * Endereço entregue à conexão. A família estreita (4 | 6) serve aos dois
+ * consumidores: o `lookup` do http/https do Node e o do axios.
+ */
+export interface SafeAddress {
+  address: string
+  family: 4 | 6
+}
+
 // Resolve e entrega só endereços públicos: a conexão fica presa ao que foi
 // validado (sem rebinding entre a validação e o connect) — plano 035
 export function safeLookup(
@@ -82,14 +91,16 @@ export function safeLookup(
   options: LookupOptions,
   callback: (
     err: NodeJS.ErrnoException | null,
-    address: string | LookupAddress[],
-    family?: number
+    address: string | SafeAddress[],
+    family?: 4 | 6
   ) => void
 ): void {
   const allOptions: LookupAllOptions = { ...options, all: true }
   dnsLookup(hostname, allOptions, (err, addresses) => {
     if (err) return callback(err, '')
-    const allowed = addresses.filter((a) => isPublicIp(a.address))
+    const allowed = addresses
+      .filter((a) => isPublicIp(a.address))
+      .map((a): SafeAddress => ({ address: a.address, family: a.family === 6 ? 6 : 4 }))
     if (allowed.length === 0) {
       const blocked: NodeJS.ErrnoException = new Error(
         'endereço não permitido (resolve só para endereço privado/reservado)'

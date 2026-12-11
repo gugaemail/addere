@@ -1,6 +1,5 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { z } from 'zod'
-import axios from 'axios'
 import { prisma } from '@addere/db'
 import type { Company } from '@prisma/client'
 import { authenticate, requirePermission, requireSuperAdmin } from '../../middleware/authenticate'
@@ -13,11 +12,10 @@ import {
   testOrderSync,
   fetchMetaVendedor,
 } from './sync.service'
-import { protheusPost } from './protheus.client'
+import { postProtheusToken, protheusPost } from './protheus.client'
 import { PROTHEUS_BRANCH_QUERY } from './protheus-branch'
 import { getCredentials } from './utils'
 import { decryptCredential } from '../../lib/protheus-crypto'
-import { assertSafeUrl } from '../../lib/url-validator'
 import { logProtheusCall } from './protheus-logger'
 
 const companyIdSchema = z.object({
@@ -121,8 +119,6 @@ export default async function syncRoutes(app: FastifyInstance) {
     }
 
     try {
-      await assertSafeUrl(company.apiToken, 'apiToken')
-
       const senha = decryptCredential(company.passProtheus)
       const params = new URLSearchParams()
       params.set('grant_type', 'password')
@@ -130,10 +126,9 @@ export default async function syncRoutes(app: FastifyInstance) {
       params.set('password', senha)
 
       const t0 = Date.now()
-      const tokenRes = await axios.post(company.apiToken, params, {
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        timeout: 15000,
-      })
+      // Mesmo POST do token do sync: redirect revalidado e conexão presa ao
+      // endereço público (plano 035)
+      const tokenRes = await postProtheusToken(company.apiToken, params, 15000)
       const ms = Date.now() - t0
 
       await logProtheusCall({

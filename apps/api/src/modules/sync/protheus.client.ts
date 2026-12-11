@@ -1,7 +1,7 @@
 // Cliente HTTP para APIs Protheus com autenticação por token por empresa.
 // O token é obtido via POST no endpoint `apiToken` e cacheado por 55 minutos.
 
-import axios from 'axios'
+import axios, { type AxiosResponse } from 'axios'
 import * as http from 'http'
 import * as https from 'https'
 import { prisma } from '@addere/db'
@@ -49,12 +49,8 @@ async function getToken(companyId: string, creds: CompanyCredentials): Promise<s
   params.set('username', creds.usrProtheus)
   params.set('password', creds.passProtheus)
 
-  await assertSafeUrl(creds.apiToken, 'apiToken')
-
   const response = await withTimeout(
-    axios.post(creds.apiToken, params, {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    }),
+    postProtheusToken(creds.apiToken, params, 15000),
     15000,
     'obter token Protheus'
   )
@@ -75,6 +71,48 @@ async function getToken(companyId: string, creds: CompanyCredentials): Promise<s
   })
 
   return token
+}
+
+const MAX_TOKEN_REDIRECTS = 5
+
+/**
+ * POST form-urlencoded do token, com a MESMA regra de redirect do axios
+ * (301/302/303 → GET sem corpo; 307/308 → repete o POST) e cada destino
+ * revalidado — o axios seguia o redirect sem passar pelo anti-SSRF (plano 035).
+ */
+export async function postProtheusToken(
+  url: string,
+  params: URLSearchParams,
+  timeoutMs: number
+): Promise<AxiosResponse> {
+  let current = url
+  let method: 'POST' | 'GET' = 'POST'
+  let data: URLSearchParams | undefined = params
+
+  for (let hops = 0; hops <= MAX_TOKEN_REDIRECTS; hops++) {
+    await assertSafeUrl(current, hops === 0 ? 'apiToken' : 'redirect')
+    const response = await axios.request({
+      url: current,
+      method,
+      data,
+      headers: data ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {},
+      timeout: timeoutMs,
+      maxRedirects: 0,
+      lookup: safeLookup,
+      // 3xx volta para cá; ≥ 400 o axios rejeita com `response`, como antes
+      validateStatus: (s) => (s >= 200 && s < 300) || (s >= 300 && s < 400),
+    })
+    if (response.status < 300) return response
+
+    const location = response.headers['location']
+    if (typeof location !== 'string' || !location) throw new Error('Redirect sem Location')
+    current = new URL(location, current).href
+    if (response.status === 301 || response.status === 302 || response.status === 303) {
+      method = 'GET'
+      data = undefined
+    }
+  }
+  throw new Error('Muitos redirects no token')
 }
 
 // POST com seguimento de redirect como POST.
