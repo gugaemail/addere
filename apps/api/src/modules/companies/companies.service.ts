@@ -1,10 +1,12 @@
 import { prisma } from '@addere/db'
 import bcrypt from 'bcryptjs'
+import type { JwtPayload } from '@addere/types'
 import { encryptCredential } from '../../lib/protheus-crypto'
 import { invalidateToken } from '../sync/protheus.client'
 import { applySchedule, clearSchedule } from '../sync/scheduler'
 import { conflict, notFound, unprocessable } from '../../lib/errors'
-import { applyDefaultPermissions } from '../permissions/permissions.service'
+import { applyDefaultPermissions, inTransaction } from '../permissions/permissions.service'
+import { assertCanCreateUser } from '../users/user-admin-guard'
 import { changedFields, isUniqueViolation, recordBillingEvent } from '../billing/billing-events'
 import type { ClientProfileData } from '../billing/billing.schema'
 import { createClientProfile, PROFILE_KEYS } from '../billing/clients.service'
@@ -294,40 +296,43 @@ export async function assertValidManager(companyId: string, managerId: string, s
   if (!manager) throw unprocessable('Gerente inválido: precisa ser um usuário ativo da empresa')
 }
 
-export async function createUser(companyId: string, input: CreateUserInput) {
+export async function createUser(companyId: string, input: CreateUserInput, requester: JwtPayload) {
+  // Só o SUPERADMIN cria administrador (plano 023)
+  assertCanCreateUser(requester, input.role)
   if (input.managerId) await assertValidManager(companyId, input.managerId)
   const passwordHash = await bcrypt.hash(input.password, 12)
-  // Vendedor e gerente ocupam licença: a criação passa pela trava (plano 015)
-  const user = await writeWithSeatGuard(null, { role: input.role, active: true, companyId }, (db) =>
-    db.user.create({
-      data: {
-        ...input,
-        password: passwordHash,
-        companyId,
-        idVendProt: input.idVendProt ?? null,
-        managerId: input.managerId ?? null,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        active: true,
-        idVendProt: true,
-        createdAt: true,
-        visitsPerDay: true,
-        vehicle: true,
-        servedCities: true,
-        messageTone: true,
-        managerId: true,
-      },
+  // Vendedor e gerente ocupam licença: a criação passa pela trava (plano 015).
+  // Usuário e permissões padrão na mesma transação (plano 023)
+  return writeWithSeatGuard(null, { role: input.role, active: true, companyId }, (db) =>
+    inTransaction(db, async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          ...input,
+          password: passwordHash,
+          companyId,
+          idVendProt: input.idVendProt ?? null,
+          managerId: input.managerId ?? null,
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          active: true,
+          idVendProt: true,
+          createdAt: true,
+          visitsPerDay: true,
+          vehicle: true,
+          servedCities: true,
+          messageTone: true,
+          managerId: true,
+        },
+      })
+      // Permissões padrão do role (mesmo catálogo do seed — decisão D3c)
+      await applyDefaultPermissions(user.id, user.role, tx)
+      return user
     })
   )
-
-  // Permissões padrão do role (mesmo catálogo do seed — decisão D3c)
-  await applyDefaultPermissions(user.id, user.role)
-
-  return user
 }
 
 export async function toggleUserActive(companyId: string, id: string, active: boolean) {

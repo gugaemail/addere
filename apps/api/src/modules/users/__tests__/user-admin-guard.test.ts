@@ -13,7 +13,12 @@ import {
 const COMPANY_A = 'company-a'
 const COMPANY_B = 'company-b'
 
-const superAdmin: JwtPayload = { sub: 'super-1', email: 's@x.com', role: 'SUPERADMIN', companyId: null }
+const superAdmin: JwtPayload = {
+  sub: 'super-1',
+  email: 's@x.com',
+  role: 'SUPERADMIN',
+  companyId: null,
+}
 const adminA: JwtPayload = { sub: 'admin-a', email: 'a@x.com', role: 'ADMIN', companyId: COMPANY_A }
 // Vendedor que ganhou users.manage: a permissão abre a rota, a guarda é que limita
 const salesWithManage: JwtPayload = {
@@ -40,8 +45,10 @@ function expectForbidden(fn: () => void, message: RegExp) {
   throw new Error('esperava 403 e passou')
 }
 
-const manage = (requester: JwtPayload, target: ManagedUser, change: UserChange = {}) => () =>
-  assertCanManageUser(requester, target, change)
+const manage =
+  (requester: JwtPayload, target: ManagedUser, change: UserChange = {}) =>
+  () =>
+    assertCanManageUser(requester, target, change)
 
 describe('assertCanManageUser', () => {
   it('regra 1: SUPERADMIN passa em qualquer caso, inclusive outro ADMIN e outra empresa', () => {

@@ -3,11 +3,18 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 
-vi.mock('@addere/db', async () => (await import('../../../test-utils/prisma-mock')).mockDb())
+vi.mock('@addere/db', async () => ({
+  ...(await import('../../../test-utils/prisma-mock')).mockDb(),
+  // O catálogo de verdade: as chaves "de administrador" do plano 023 saem dele
+  DEFAULT_PERMISSIONS_BY_ROLE: (
+    await import('../../../../../../packages/db/src/permission-catalog')
+  ).DEFAULT_PERMISSIONS_BY_ROLE,
+}))
 
 import { Prisma } from '@prisma/client'
 import { prismaMock, resetPrismaMock } from '../../../test-utils/prisma-mock'
 import { buildApp } from '../../../app'
+import { ADMIN_ONLY_PERMISSION_KEYS } from '../../permissions/permissions.service'
 
 const COMPANY_A = '11111111-1111-4111-8111-111111111111'
 const COMPANY_B = '22222222-2222-4222-8222-222222222222'
@@ -935,5 +942,188 @@ describe('erros sem mensagem crua do Prisma', () => {
     })
     expect(res.statusCode).toBe(404)
     expect(res.json()).toEqual({ message: 'Usuário não encontrado' })
+  })
+})
+
+// Plano 023: a cópia de permissões confere a origem, e usuário e permissões
+// nascem na mesma transação.
+describe('POST /users — cópia de permissões e transação (plano 023)', () => {
+  const SOURCE = '55555555-5555-4555-8555-555555555555'
+  const COMPANY_B_SELLER = { companyId: COMPANY_B, role: 'SALESPERSON' }
+  const body = {
+    name: 'Vendedor Copiado',
+    email: 'copia@a.com',
+    password: 'senha12345',
+    role: 'SALESPERSON',
+    copyPermissionsFromUserId: SOURCE,
+  }
+
+  /** findUnique: e-mail livre, a origem pedida, e o authenticate no resto. */
+  function source(row: { companyId: string | null; role: string } | null) {
+    prismaMock.user.findUnique.mockImplementation(
+      async (args: { where: { id?: string; email?: string } }) => {
+        if (args.where.email) return null
+        if (args.where.id === SOURCE) return row
+        return { active: true }
+      }
+    )
+  }
+
+  /** A origem tem chaves de administrador que um ADMIN não pode repassar. */
+  function sourceHolds(keys: string[]) {
+    prismaMock.userPermission.findMany.mockImplementation(
+      async (args: { where: { userId?: string } }) =>
+        (args.where.userId === SOURCE
+          ? keys
+          : (PERMISSIONS_BY_SUB[args.where.userId ?? ''] ?? [])
+        ).map((key) => ({ permission: { key } }))
+    )
+    prismaMock.permission.findMany.mockImplementation(
+      async (args: { where: { key: { in: string[] } } }) =>
+        args.where.key.in.map((key) => ({ id: `p-${key}`, key }))
+    )
+  }
+
+  it('origem de outra empresa → 403 e ninguém é criado', async () => {
+    source(COMPANY_B_SELLER)
+    const res = await app.inject({
+      method: 'POST',
+      url: '/users',
+      headers: auth('admin-a'),
+      payload: body,
+    })
+    expect(res.statusCode).toBe(403)
+    expect(res.json().message).toMatch(/vendedor da sua empresa/)
+    expect(prismaMock.user.create).not.toHaveBeenCalled()
+  })
+
+  it('origem ADMIN da própria empresa → 403 (era assim que o vendedor herdava users.manage)', async () => {
+    source({ companyId: COMPANY_A, role: 'ADMIN' })
+    const res = await app.inject({
+      method: 'POST',
+      url: '/users',
+      headers: auth('admin-a'),
+      payload: body,
+    })
+    expect(res.statusCode).toBe(403)
+    expect(prismaMock.user.create).not.toHaveBeenCalled()
+  })
+
+  it('origem que não existe → 403, sem confirmar se o id existe', async () => {
+    source(null)
+    const res = await app.inject({
+      method: 'POST',
+      url: '/users',
+      headers: auth('admin-a'),
+      payload: body,
+    })
+    expect(res.statusCode).toBe(403)
+  })
+
+  it('origem vendedor da empresa → 201, sem nenhuma chave de administrador', async () => {
+    source({ companyId: COMPANY_A, role: 'SALESPERSON' })
+    sourceHolds(['users.manage', 'intel.admin', 'sync.protheus', 'orders.change_carrier'])
+    prismaMock.user.create.mockResolvedValue({ id: 'novo', role: 'SALESPERSON' })
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/users',
+      headers: auth('admin-a'),
+      payload: body,
+    })
+
+    expect(res.statusCode).toBe(201)
+    // A lista vem do catálogo de verdade, não de uma cópia no teste
+    expect(ADMIN_ONLY_PERMISSION_KEYS).toEqual(
+      expect.arrayContaining(['users.manage', 'intel.admin', 'sync.protheus'])
+    )
+    const granted = prismaMock.userPermission.createMany.mock.calls.flatMap(
+      ([args]: [{ data: { permissionId: string }[] }]) => args.data.map((d) => d.permissionId)
+    )
+    expect(granted).toContain('p-orders.change_carrier')
+    for (const key of ADMIN_ONLY_PERMISSION_KEYS) expect(granted).not.toContain(`p-${key}`)
+  })
+
+  it('SUPERADMIN copia de qualquer origem, com as chaves de administrador', async () => {
+    source({ companyId: COMPANY_B, role: 'ADMIN' })
+    sourceHolds(['users.manage', 'orders.change_carrier'])
+    prismaMock.user.create.mockResolvedValue({ id: 'novo', role: 'SALESPERSON' })
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/users',
+      headers: auth('super-1'),
+      payload: { ...body, companyId: COMPANY_A },
+    })
+
+    expect(res.statusCode).toBe(201)
+    const granted = prismaMock.userPermission.createMany.mock.calls.flatMap(
+      ([args]: [{ data: { permissionId: string }[] }]) => args.data.map((d) => d.permissionId)
+    )
+    expect(granted).toEqual(expect.arrayContaining(['p-users.manage', 'p-orders.change_carrier']))
+  })
+
+  it('copyPermissionsFromUserId que não é uuid → 400', async () => {
+    source(null)
+    const res = await app.inject({
+      method: 'POST',
+      url: '/users',
+      headers: auth('admin-a'),
+      payload: { ...body, copyPermissionsFromUserId: 'admin-a' },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(prismaMock.user.create).not.toHaveBeenCalled()
+  })
+
+  it('ADMIN não cria ADMIN → 403', async () => {
+    source(null)
+    const { copyPermissionsFromUserId: _omit, ...plain } = body
+    const res = await app.inject({
+      method: 'POST',
+      url: '/users',
+      headers: auth('admin-a'),
+      payload: { ...plain, role: 'ADMIN' },
+    })
+    expect(res.statusCode).toBe(403)
+    expect(prismaMock.user.create).not.toHaveBeenCalled()
+  })
+
+  it('caixa do pedido sem linha no catálogo: 409 antes de gravar o usuário', async () => {
+    source(null)
+    prismaMock.permission.findMany.mockResolvedValue([])
+    const { copyPermissionsFromUserId: _omit, ...plain } = body
+    const res = await app.inject({
+      method: 'POST',
+      url: '/users',
+      headers: auth('admin-a'),
+      payload: { ...plain, canChangeCarrier: true },
+    })
+    expect(res.statusCode).toBe(409)
+    expect(res.json().message).toMatch(/não cadastrada/)
+    expect(prismaMock.user.create).not.toHaveBeenCalled()
+  })
+
+  it('falha ao conceder permissão: erro, e a criação estava dentro do $transaction', async () => {
+    source(null)
+    prismaMock.permission.findMany.mockResolvedValue([{ id: 'p-1', key: 'intel.manager' }])
+    prismaMock.user.create.mockResolvedValue({ id: 'novo', role: 'SALESPERSON' })
+    prismaMock.userPermission.createMany.mockRejectedValue(new Error('falha no banco'))
+    const { copyPermissionsFromUserId: _omit, ...plain } = body
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/users',
+      headers: auth('admin-a'),
+      payload: { ...plain, intelManager: true },
+    })
+
+    expect(res.statusCode).toBe(500)
+    // O create e a concessão rodaram dentro do callback da transação: a falha
+    // desfaz o usuário no banco (o mock só prova a ordem)
+    const tx = prismaMock.$transaction
+    expect(tx).toHaveBeenCalled()
+    const txOrder = tx.mock.invocationCallOrder[0]
+    expect(txOrder).toBeLessThan(prismaMock.user.create.mock.invocationCallOrder[0])
+    expect(txOrder).toBeLessThan(prismaMock.userPermission.createMany.mock.invocationCallOrder[0])
   })
 })

@@ -133,7 +133,7 @@ export default async function companiesRoutes(app: FastifyInstance) {
   app.post('/:id/users', companyScoped, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string }
     const input = createCompanyUserSchema.parse(request.body)
-    const user = await createUser(id, input)
+    const user = await createUser(id, input, request.user)
     return reply.status(201).send(user)
   })
 

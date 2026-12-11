@@ -108,6 +108,18 @@ describe('POST /companies/:id/users — caminho 2', () => {
     expect(prismaMock.user.create).toHaveBeenCalledTimes(1)
   })
 
+  it('ADMIN da empresa não cria ADMIN (plano 023): 403 e ninguém é criado', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/companies/${COMPANY_A}/users`,
+      headers: auth('adminA'),
+      payload: { ...newSeller, role: 'ADMIN' },
+    })
+    expect(res.statusCode).toBe(403)
+    expect(res.json().message).toMatch(/criar administradores/)
+    expect(prismaMock.user.create).not.toHaveBeenCalled()
+  })
+
   it('ADMIN é grátis: cria sem passar pela trava', async () => {
     prismaMock.user.create.mockResolvedValue({ id: 'novo', role: 'ADMIN' })
     const res = await app.inject({
