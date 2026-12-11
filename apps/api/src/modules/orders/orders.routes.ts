@@ -7,7 +7,7 @@ import {
   listOrders,
   getOrderStats,
   getOrder,
-  createOrder,
+  createOrderIdempotent,
   updateOrder,
   cancelOrder,
   resetOrderToPending,
@@ -69,8 +69,14 @@ export default async function ordersRoutes(app: FastifyInstance) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       const input = createOrderSchema.parse(request.body)
       const permissions = await getEffectivePermissions(request.user.sub, request.user.role)
-      const order = await createOrder(request.user.sub, request.user.companyId!, input, permissions)
-      return reply.status(201).send(order)
+      // Reenvio com o mesmo clientRequestId (plano 026): 200 com o pedido que já existe
+      const { order, created } = await createOrderIdempotent(
+        request.user.sub,
+        request.user.companyId!,
+        input,
+        permissions
+      )
+      return reply.status(created ? 201 : 200).send(order)
     }
   )
 

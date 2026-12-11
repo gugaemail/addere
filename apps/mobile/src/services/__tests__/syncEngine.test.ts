@@ -1,19 +1,31 @@
 import {
+  blockedByPendingVisit,
   getSyncDelay,
   isPermanentRejection,
   processSyncQueue,
   startSyncListener,
 } from '../syncEngine'
 import { useSyncStore } from '../../store/syncStore'
+import type { SyncQueueItem } from '../../types/sync'
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 )
 jest.mock('../../lib/api', () => ({
-  api: { post: jest.fn() },
+  api: { post: jest.fn(), patch: jest.fn() },
 }))
 jest.mock('../../lib/query-client', () => ({
   queryClient: { invalidateQueries: jest.fn() },
+}))
+// A fila só anda com a sessão do dono (plano 030): o syncEngine lê a sessão
+// do auth.store. O mock evita carregar axios, SecureStore e env no teste.
+const mockSession: {
+  hydrated: boolean
+  accessToken: string | null
+  user: { id: string } | null
+} = { hydrated: true, accessToken: 'token', user: { id: 'u1' } }
+jest.mock('../../store/auth.store', () => ({
+  useAuthStore: { getState: () => mockSession },
 }))
 // isConnected pode vir null quando o NetInfo não consegue determinar o estado
 type NetInfoListener = (state: { isConnected: boolean | null }) => void
@@ -30,15 +42,19 @@ jest.mock('../pilotTracking', () => ({
 }))
 
 import { AppState } from 'react-native'
+import { focusManager, onlineManager } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 
 const mockPost = api.post as jest.Mock
+const mockPatch = api.patch as jest.Mock
 
 const validPayload = { customerId: 'c1', branchId: 'b1', items: [{ productId: 'p1', quantity: 1 }] }
 
 function resetStore(overrides = {}) {
+  Object.assign(mockSession, { hydrated: true, accessToken: 'token', user: { id: 'u1' } })
   useSyncStore.setState({
     queue: [],
+    ownerId: 'u1',
     isSyncing: false,
     lastSyncAt: null,
     networkAvailable: true,
@@ -49,6 +65,7 @@ function resetStore(overrides = {}) {
 beforeEach(() => {
   resetStore()
   mockPost.mockReset()
+  mockPatch.mockReset()
   jest.useFakeTimers()
 })
 
@@ -287,6 +304,41 @@ describe('startSyncListener', () => {
     jest.useFakeTimers()
   })
 
+  // Plano 036: o React Query sabe da rede e do foco pelo mesmo listener
+  it('NetInfo avisa o onlineManager: false explícito desliga, null continua online', () => {
+    let netInfoCallback: ((state: { isConnected: boolean | null }) => void) | null = null
+    mockNetInfoAddEventListener.mockImplementation(
+      (cb: (state: { isConnected: boolean | null }) => void) => {
+        netInfoCallback = cb
+        return jest.fn()
+      }
+    )
+    const cleanup = startSyncListener()
+
+    netInfoCallback!({ isConnected: false })
+    expect(onlineManager.isOnline()).toBe(false)
+    netInfoCallback!({ isConnected: null })
+    expect(onlineManager.isOnline()).toBe(true)
+
+    cleanup()
+  })
+
+  it('AppState avisa o focusManager', () => {
+    let appStateCallback: ((state: string) => void) | null = null
+    appStateSpy.mockImplementation((_event: string, cb: (state: string) => void) => {
+      appStateCallback = cb
+      return { remove: jest.fn() }
+    })
+    const cleanup = startSyncListener()
+
+    appStateCallback!('background')
+    expect(focusManager.isFocused()).toBe(false)
+    appStateCallback!('active')
+    expect(focusManager.isFocused()).toBe(true)
+
+    cleanup()
+  })
+
   it('cleanup remove listener do NetInfo e do AppState', () => {
     const mockNetInfoUnsub = jest.fn()
     const mockAppStateRemove = jest.fn()
@@ -357,5 +409,157 @@ describe('empresa suspensa (COMPANY_BLOCKED)', () => {
     mockPost.mockResolvedValueOnce({ data: { id: 'order-1' } })
     await processSyncQueue()
     expect(useSyncStore.getState().queue.find((q) => q.id === id)?.status).toBe('synced')
+  })
+})
+
+// Plano 030: a fila só anda com a sessão do dono
+describe('sessão da fila', () => {
+  it('sessão ainda não hidratada: nenhum envio', async () => {
+    mockSession.hydrated = false
+    useSyncStore.getState().enqueue('order', validPayload)
+    await processSyncQueue()
+    expect(mockPost).not.toHaveBeenCalled()
+    expect(useSyncStore.getState().isSyncing).toBe(false)
+  })
+
+  it('sem token ou com outro usuário logado: nenhum envio', async () => {
+    useSyncStore.getState().enqueue('order', validPayload)
+    mockSession.accessToken = null
+    await processSyncQueue()
+    mockSession.accessToken = 'token'
+    mockSession.user = { id: 'u2' }
+    await processSyncQueue()
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('dono trocado no meio do flush: o segundo item não sai com o token do outro', async () => {
+    mockPost.mockImplementationOnce(async () => {
+      // Logout de A e login de B enquanto o primeiro envio estava no ar
+      mockSession.user = { id: 'u2' }
+      useSyncStore.getState().setOwner('u2')
+      return { data: {} }
+    })
+    useSyncStore.getState().enqueue('order', { ...validPayload, customerId: 'first' })
+    const second = useSyncStore
+      .getState()
+      .enqueue('order', { ...validPayload, customerId: 'second' })
+
+    await processSyncQueue()
+
+    expect(mockPost).toHaveBeenCalledTimes(1)
+    expect(useSyncStore.getState().queue.find((i) => i.id === second)?.status).toBe('pending')
+    expect(useSyncStore.getState().isSyncing).toBe(false)
+  })
+
+  it('item descartado no meio do flush não é enviado', async () => {
+    let secondId = ''
+    mockPost.mockImplementationOnce(async () => {
+      useSyncStore.getState().discardItem(secondId)
+      return { data: {} }
+    })
+    useSyncStore.getState().enqueue('order', { ...validPayload, customerId: 'first' })
+    secondId = useSyncStore.getState().enqueue('order', { ...validPayload, customerId: 'second' })
+
+    await processSyncQueue()
+
+    expect(mockPost).toHaveBeenCalledTimes(1)
+    expect(mockPost.mock.calls[0][1]).toMatchObject({ customerId: 'first' })
+  })
+})
+
+// Plano 030: o resultado da visita (PATCH) espera a visita chegar ao servidor
+describe('resultado da visita espera a visita', () => {
+  const visitPayload = {
+    clientId: 'v1',
+    customerCode: '000123',
+    loja: '01',
+    arrivedAt: '2026-12-11T12:00:00.000Z',
+  }
+  const resultPayload = { clientId: 'v1', result: 'NO_ORDER' }
+
+  function queueItem(overrides: Partial<SyncQueueItem>): SyncQueueItem {
+    return {
+      id: 'x',
+      type: 'visit',
+      payload: visitPayload,
+      status: 'pending',
+      attempts: 0,
+      maxAttempts: 5,
+      lastError: null,
+      createdAt: '2026-12-11T12:00:00.000Z',
+      syncedAt: null,
+      ...overrides,
+    }
+  }
+
+  it('blockedByPendingVisit: visita pendente bloqueia; enviada ou ausente, não', () => {
+    const result = queueItem({ id: 'r', type: 'visitResult', payload: resultPayload })
+    expect(blockedByPendingVisit(result, [queueItem({ id: 'v' }), result])).toBe(true)
+    expect(blockedByPendingVisit(result, [queueItem({ id: 'v', status: 'synced' }), result])).toBe(
+      false
+    )
+    expect(blockedByPendingVisit(result, [result])).toBe(false)
+    // Outro tipo nunca é bloqueado
+    expect(blockedByPendingVisit(queueItem({ id: 'v' }), [queueItem({ id: 'v' })])).toBe(false)
+  })
+
+  it('visita que falha por rede segura o PATCH do resultado no mesmo flush', async () => {
+    mockPost.mockRejectedValueOnce(new Error('network error'))
+    useSyncStore.getState().enqueue('visit', visitPayload)
+    const resultId = useSyncStore.getState().enqueue('visitResult', resultPayload)
+
+    await processSyncQueue()
+
+    expect(mockPost).toHaveBeenCalledTimes(1)
+    expect(mockPatch).not.toHaveBeenCalled()
+    expect(useSyncStore.getState().queue.find((i) => i.id === resultId)).toMatchObject({
+      status: 'pending',
+      attempts: 0,
+    })
+  })
+
+  it('404 no resultado com a visita ainda não enviada (fora da fila) é espera, não recusa', async () => {
+    mockPatch.mockRejectedValueOnce({
+      response: { status: 404, data: { message: 'Visita não encontrada' } },
+    })
+    const resultId = useSyncStore.getState().enqueue('visitResult', resultPayload)
+
+    await processSyncQueue()
+
+    expect(useSyncStore.getState().queue.find((i) => i.id === resultId)).toMatchObject({
+      status: 'error',
+      attempts: 1,
+    })
+  })
+
+  it('404 no resultado com a visita esgotada na fila também é espera', async () => {
+    const visitId = useSyncStore.getState().enqueue('visit', visitPayload)
+    useSyncStore.getState().markFailedPermanently(visitId, 'recusada')
+    mockPatch.mockRejectedValueOnce({ response: { status: 404, data: {} } })
+    const resultId = useSyncStore.getState().enqueue('visitResult', resultPayload)
+
+    await processSyncQueue()
+
+    expect(mockPatch).toHaveBeenCalledTimes(1)
+    expect(useSyncStore.getState().queue.find((i) => i.id === resultId)).toMatchObject({
+      status: 'error',
+      attempts: 1,
+    })
+  })
+
+  it('404 com a visita já enviada: o servidor fundiu as duas — recusa com o motivo', async () => {
+    const visitId = useSyncStore.getState().enqueue('visit', visitPayload)
+    useSyncStore.getState().markSynced(visitId)
+    mockPatch.mockRejectedValueOnce({ response: { status: 404, data: {} } })
+    const resultId = useSyncStore.getState().enqueue('visitResult', resultPayload)
+
+    await processSyncQueue()
+
+    const item = useSyncStore.getState().queue.find((i) => i.id === resultId)
+    expect(item?.status).toBe('error')
+    expect(item?.attempts).toBe(item?.maxAttempts)
+    expect(item?.lastError).toBe(
+      'Visita registrada em dobro no mesmo dia; o resultado ficou na primeira'
+    )
   })
 })

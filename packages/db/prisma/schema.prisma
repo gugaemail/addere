@@ -412,6 +412,10 @@ model Order {
   emissao         DateTime? // data de criação do pedido (informada pelo usuário)
   mennota         String? // mensagem para nota fiscal
 
+  // Id gerado no app uma vez por pedido (plano 026): o reenvio da fila depois
+  // de uma resposta perdida devolve o pedido existente em vez de criar outro
+  clientRequestId String?
+
   userId String
   user   User   @relation(fields: [userId], references: [id])
 
@@ -435,6 +439,7 @@ model Order {
 
   items OrderItem[]
 
+  @@unique([companyId, clientRequestId])
   @@index([userId, companyId])
   @@index([companyId, status])
   @@map("orders")

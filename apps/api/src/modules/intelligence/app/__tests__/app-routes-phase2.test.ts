@@ -138,6 +138,39 @@ describe('GET /intel/app/customers/signals', () => {
   })
 })
 
+// Plano 036: o id do cliente vem junto — a ficha abre o cliente que ficou fora
+// dos 500 da lista do app
+describe('customerId nos itens da carteira', () => {
+  beforeEach(() => {
+    prismaMock.customer.findMany.mockResolvedValue([
+      { id: 'cust-a', protheusCode: 'A', loja: '01', name: 'Cliente A', municipio: null },
+    ])
+    prismaMock.customerSignal.findMany.mockResolvedValue([
+      {
+        customerCode: 'A', loja: '01', status: 'LATE', daysSinceLastPurchase: 41, avgTicket: 1500,
+        reasons: [], cycleDays: 28, orders12m: 10, trendPct: null, rfmSegment: null,
+        crossSell: [], purchaseProb: 0.5,
+      },
+    ])
+    prismaMock.company.findUnique.mockResolvedValue({ id: COMPANY_A, intelligenceConfig: null })
+  })
+
+  it('GET /intel/app/customers/signals traz o customerId', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/intel/app/customers/signals',
+      headers: auth(),
+    })
+    expect(res.json().items[0].customerId).toBe('cust-a')
+    expect(prismaMock.customer.findMany.mock.calls[0][0].select.id).toBe(true)
+  })
+
+  it('GET /intel/app/portfolio traz o customerId', async () => {
+    const res = await app.inject({ method: 'GET', url: '/intel/app/portfolio', headers: auth() })
+    expect(res.json().items[0].customerId).toBe('cust-a')
+  })
+})
+
 describe('janelas de atendimento', () => {
   it('cliente fora da carteira → 404', async () => {
     const res = await app.inject({ method: 'GET', url: '/intel/app/customers/X/01/windows', headers: auth() })

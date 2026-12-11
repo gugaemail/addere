@@ -1,19 +1,26 @@
+import { useRef } from 'react'
 import { View, Text, TouchableOpacity } from 'react-native'
 import { X } from 'lucide-react-native'
 import { useFieldVisible, useFieldRequired } from '../../hooks/useFieldConfig'
 import { colors } from '../../theme/colors'
 import { spacing } from '../../theme/spacing'
-import { fmtMoeda } from '../../utils/format'
+import { fmtMoeda, formatDecimalInput, parseDecimalBR } from '../../utils/format'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { orderFormStyles as s } from './styles'
-import type { CartItem } from './types'
+import { cartItemSubtotal, type CartItem } from './types'
 import type { CartItemErrors } from './validation'
 
 // Editor de um item do carrinho: quantidade, preço, desconto (%) e campos
 // extras (descrição, largura, espessura, encolhimento, xcrav, tara).
 // Antes duplicado no wizard de novo pedido e na tela de edição.
 // `errors` exibe as mensagens de validação inline em cada campo.
+// Campos numéricos (plano 021): o valor vai ao campo sem ponto de milhar
+// (formatDecimalInput) e volta lido por parseDecimalBR; cada mudança válida
+// já grava no carrinho, para "Confirmar" com o teclado aberto não perder o
+// último dígito.
+type NumField = 'quantity' | 'unitPrice' | 'discount' | 'largura' | 'espessura' | 'tara'
+
 export function CartItemEditor({
   item,
   onChange,
@@ -43,6 +50,24 @@ export function CartItemEditor({
   const reqTara = useFieldRequired('orderItem.tara')
   const reqDescricao = useFieldRequired('orderItem.descricao')
 
+  // Último texto digitado em cada campo numérico. O campo continua não
+  // controlado, mas o RN reaplica o `defaultValue` quando ele muda: sem isto,
+  // gravar a cada tecla reescreveria o campo no meio da digitação ("1" viraria
+  // "1,00" no preço). Enquanto o número do carrinho é o que o texto digitado
+  // lê, o campo fica com o texto como foi digitado; mudou por fora (produto
+  // adicionado de novo, troca de UF), volta o valor formatado.
+  const typed = useRef<Partial<Record<NumField, string>>>({})
+
+  function fieldText(
+    field: NumField,
+    value: number | null | undefined,
+    format: (n: number) => string
+  ): string {
+    const text = typed.current[field]
+    if (text !== undefined && value != null && parseDecimalBR(text) === value) return text
+    return value != null ? format(value) : ''
+  }
+
   function updateQty(qty: number) {
     if (qty <= 0) {
       onRemove()
@@ -51,22 +76,44 @@ export function CartItemEditor({
     onChange({ ...item, quantity: qty })
   }
 
+  // Enquanto digita: grava só quantidade > 0 e nunca remove o item — o "0" a
+  // caminho de "0,5" não pode apagar a linha. Remover fica no fim da edição.
+  function changeQty(raw: string) {
+    const value = parseDecimalBR(raw)
+    if (value === null || value <= 0) return
+    typed.current.quantity = raw
+    onChange({ ...item, quantity: value })
+  }
+
+  // Fim da edição: texto que não é número mantém a quantidade de antes (não
+  // vira 1); zero remove o item, como antes
+  function endQty(raw: string) {
+    const value = parseDecimalBR(raw)
+    if (value === null) return
+    typed.current.quantity = raw
+    updateQty(value)
+  }
+
   function updatePrice(raw: string) {
-    const value = parseFloat(raw.replace(',', '.'))
-    if (isNaN(value) || value < 0) return
+    const value = parseDecimalBR(raw)
+    if (value === null || value < 0) return
+    typed.current.unitPrice = raw
     onChange({ ...item, unitPrice: value })
   }
 
-  // Percentual de 0 a 100, como a API aceita (orders.schema)
+  // Percentual de 0 a 100, como a API aceita (orders.schema). Campo vazio vale
+  // 0 (placeholder "0"); texto que não é número mantém o desconto de antes.
   function updateDiscount(raw: string) {
-    const value = parseFloat(raw.replace(',', '.'))
-    const discount = isNaN(value) ? 0 : Math.min(100, Math.max(0, value))
-    onChange({ ...item, discount })
+    const value = raw.trim() === '' ? 0 : parseDecimalBR(raw)
+    if (value === null) return
+    typed.current.discount = raw
+    onChange({ ...item, discount: Math.min(100, Math.max(0, value)) })
   }
 
   function updateNumField(field: 'largura' | 'espessura' | 'tara', raw: string) {
-    const value = parseFloat(raw.replace(',', '.'))
-    if (isNaN(value) || value < 0) return
+    const value = parseDecimalBR(raw)
+    if (value === null || value < 0) return
+    typed.current[field] = raw
     onChange({ ...item, [field]: value })
   }
 
@@ -130,11 +177,9 @@ export function CartItemEditor({
             containerStyle={s.compactField}
             style={s.compactInput}
             keyboardType="decimal-pad"
-            defaultValue={item.quantity.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}
-            onEndEditing={(e) => {
-              const raw = parseFloat(e.nativeEvent.text.replace(',', '.'))
-              updateQty(isNaN(raw) ? 1 : raw)
-            }}
+            defaultValue={fieldText('quantity', item.quantity, (n) => formatDecimalInput(n, 0, 3))}
+            onChangeText={changeQty}
+            onEndEditing={(e) => endQty(e.nativeEvent.text)}
           />
         </View>
 
@@ -145,10 +190,10 @@ export function CartItemEditor({
               containerStyle={s.compactField}
               style={s.compactInput}
               keyboardType="decimal-pad"
-              defaultValue={item.unitPrice.toLocaleString('pt-BR', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
+              defaultValue={fieldText('unitPrice', item.unitPrice, (n) =>
+                formatDecimalInput(n, 2, 2)
+              )}
+              onChangeText={updatePrice}
               onEndEditing={(e) => updatePrice(e.nativeEvent.text)}
               error={errors?.unitPrice}
             />
@@ -157,9 +202,7 @@ export function CartItemEditor({
 
         <View style={s.itemSubtotal}>
           <Text style={s.controlLabel}>Subtotal</Text>
-          <Text style={s.subtotalValue}>
-            R$ {fmtMoeda(item.unitPrice * item.quantity * (1 - item.discount / 100))}
-          </Text>
+          <Text style={s.subtotalValue}>R$ {fmtMoeda(cartItemSubtotal(item))}</Text>
         </View>
       </View>
 
@@ -173,11 +216,10 @@ export function CartItemEditor({
                 style={s.compactInput}
                 keyboardType="decimal-pad"
                 placeholder="0"
-                defaultValue={
-                  item.discount > 0
-                    ? item.discount.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
-                    : ''
-                }
+                defaultValue={fieldText('discount', item.discount, (n) =>
+                  n > 0 ? formatDecimalInput(n, 0, 2) : ''
+                )}
+                onChangeText={updateDiscount}
                 onEndEditing={(e) => updateDiscount(e.nativeEvent.text)}
                 error={errors?.discount}
               />
@@ -191,7 +233,10 @@ export function CartItemEditor({
                 style={s.compactInput}
                 keyboardType="decimal-pad"
                 placeholder="0"
-                defaultValue={item.largura != null ? String(item.largura) : ''}
+                defaultValue={fieldText('largura', item.largura, (n) =>
+                  formatDecimalInput(n, 0, 3)
+                )}
+                onChangeText={(text) => updateNumField('largura', text)}
                 onEndEditing={(e) => updateNumField('largura', e.nativeEvent.text)}
                 error={errors?.largura}
               />
@@ -205,7 +250,10 @@ export function CartItemEditor({
                 style={s.compactInput}
                 keyboardType="decimal-pad"
                 placeholder="0"
-                defaultValue={item.espessura != null ? String(item.espessura) : ''}
+                defaultValue={fieldText('espessura', item.espessura, (n) =>
+                  formatDecimalInput(n, 0, 3)
+                )}
+                onChangeText={(text) => updateNumField('espessura', text)}
                 onEndEditing={(e) => updateNumField('espessura', e.nativeEvent.text)}
                 error={errors?.espessura}
               />
@@ -219,7 +267,8 @@ export function CartItemEditor({
                 style={s.compactInput}
                 keyboardType="decimal-pad"
                 placeholder="0"
-                defaultValue={item.tara != null ? String(item.tara) : ''}
+                defaultValue={fieldText('tara', item.tara, (n) => formatDecimalInput(n, 0, 3))}
+                onChangeText={(text) => updateNumField('tara', text)}
                 onEndEditing={(e) => updateNumField('tara', e.nativeEvent.text)}
                 error={errors?.tara}
               />

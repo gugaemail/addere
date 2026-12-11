@@ -9,6 +9,7 @@ export * from './intelligence'
 export * from './billing'
 export * from './contract-template'
 export * from './reais-por-extenso'
+export * from './order-pricing'
 import type { PendingDocumentRef } from './contract-template'
 
 // ─── Auth ──────────────────────────────────────────────────────────────────
@@ -226,6 +227,12 @@ export interface CondPag {
 
 // ─── Customer ──────────────────────────────────────────────────────────────
 
+/**
+ * Teto da lista completa de GET /customers e GET /products (plano 036). O app
+ * avisa quando a lista sem termo veio cortada nele: o resto só aparece buscando.
+ */
+export const LIST_LIMIT = 500
+
 export interface Customer {
   id: string
   protheusCode: string | null
@@ -366,6 +373,8 @@ export interface CreateOrderInput {
   mennota?: string
   notes?: string
   items: CreateOrderItemInput[]
+  // Id gerado no app por pedido (plano 026): o reenvio devolve o pedido existente
+  clientRequestId?: string
 }
 
 export interface UpdateOrderInput {

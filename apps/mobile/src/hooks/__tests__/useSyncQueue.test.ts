@@ -16,6 +16,16 @@ jest.mock('../../lib/api', () => ({
 jest.mock('../../lib/query-client', () => ({
   queryClient: { invalidateQueries: jest.fn() },
 }))
+// A fila só anda com a sessão do dono (plano 030): o syncEngine lê a sessão
+// do auth.store. O mock evita carregar axios, SecureStore e env no teste.
+const mockSession: {
+  hydrated: boolean
+  accessToken: string | null
+  user: { id: string } | null
+} = { hydrated: true, accessToken: 'token', user: { id: 'u1' } }
+jest.mock('../../store/auth.store', () => ({
+  useAuthStore: { getState: () => mockSession },
+}))
 jest.mock('@react-native-community/netinfo', () => ({
   addEventListener: jest.fn(() => jest.fn()),
 }))
@@ -42,7 +52,13 @@ function retryItem(id: string) {
 }
 
 beforeEach(() => {
-  useSyncStore.setState({ queue: [], isSyncing: false, lastSyncAt: null, networkAvailable: true })
+  useSyncStore.setState({
+    queue: [],
+    ownerId: 'u1',
+    isSyncing: false,
+    lastSyncAt: null,
+    networkAvailable: true,
+  })
   jest.useFakeTimers()
 })
 

@@ -1,10 +1,11 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@addere/db'
-import type { UserRole } from '@addere/types'
+import { LIST_LIMIT, type UserRole } from '@addere/types'
 import { notFound } from '../../lib/errors'
 import { customerWhere, resolveViewerScope } from '../users/data-scope'
 
-const DEFAULT_LIMIT = 500
+// Mesmo teto que o app usa para avisar da lista cortada (plano 036)
+const DEFAULT_LIMIT = LIST_LIMIT
 
 /**
  * Busca da carteira: cada palavra tem de aparecer no nome, no código Protheus

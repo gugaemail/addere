@@ -79,6 +79,7 @@ const windowsBodySchema = z.object({
 const PORTFOLIO_FACT_CUSTOMERS = 12
 
 interface PortfolioRow {
+  id: string
   protheusCode: string | null
   loja: string | null
   name: string
@@ -98,7 +99,7 @@ async function loadPortfolioItems(
 ): Promise<{ items: CustomerSignalListItem[]; portfolio: PortfolioRow[] }> {
   const portfolio = await prisma.customer.findMany({
     where: { companyId, vendorCode, active: true, protheusCode: { not: null } },
-    select: { protheusCode: true, loja: true, name: true, municipio: true },
+    select: { id: true, protheusCode: true, loja: true, name: true, municipio: true },
   })
   const byKey = new Map(portfolio.map((c) => [`${c.protheusCode}|${c.loja ?? '01'}`, c]))
 
@@ -120,6 +121,7 @@ async function loadPortfolioItems(
         customerCode: s.customerCode,
         loja: s.loja,
         customerName: customer.name,
+        customerId: customer.id,
         status: s.status,
         daysSinceLastPurchase: s.daysSinceLastPurchase,
         avgTicket: s.avgTicket?.toString() ?? null,
