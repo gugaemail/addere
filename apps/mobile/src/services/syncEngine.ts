@@ -1,5 +1,6 @@
 import { AppState, AppStateStatus } from 'react-native'
 import NetInfo from '@react-native-community/netinfo'
+import { focusManager, onlineManager } from '@tanstack/react-query'
 import * as Sentry from '@sentry/react-native'
 import { isCompanyBlockedError } from '@addere/types'
 import { getApiErrorMessage } from '../lib/errors'
@@ -243,6 +244,9 @@ export function startSyncListener(): () => void {
   let intervalId: ReturnType<typeof setInterval> | null = null
 
   const handleAppStateChange = (nextState: AppStateStatus) => {
+    // O React Query não sabe do foco no React Native (plano 036): sem isto o
+    // refetchOnWindowFocus nunca dispara quando o app volta ao primeiro plano
+    focusManager.setFocused(nextState === 'active')
     if (nextState === 'active') {
       processSyncQueue().catch((err) => Sentry.captureException(err))
     }
@@ -257,6 +261,9 @@ export function startSyncListener(): () => void {
     // falhar é seguro: o item volta para a fila com backoff e nada se perde.
     const available = state.isConnected !== false
     useSyncStore.getState().setNetworkAvailable(available)
+    // Mesmo listener avisa o React Query (plano 036): refetchOnReconnect passa
+    // a disparar quando a rede volta. Um segundo listener aqui competiria
+    onlineManager.setOnline(available)
     if (available) {
       processSyncQueue().catch((err) => Sentry.captureException(err))
     }

@@ -16,5 +16,11 @@ export const queryClient = new QueryClient({
         return failureCount < 3
       },
     },
+    // O onlineManager acompanha o NetInfo (plano 036). Com o padrão 'online',
+    // login, cancelar pedido e salvar janelas ficariam pausados em silêncio
+    // sem sinal e disparariam horas depois; 'always' falha na hora, como antes
+    mutations: {
+      networkMode: 'always',
+    },
   },
 })

@@ -42,6 +42,7 @@ jest.mock('../pilotTracking', () => ({
 }))
 
 import { AppState } from 'react-native'
+import { focusManager, onlineManager } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 
 const mockPost = api.post as jest.Mock
@@ -301,6 +302,41 @@ describe('startSyncListener', () => {
     expect(mockPost).toHaveBeenCalled()
     cleanup()
     jest.useFakeTimers()
+  })
+
+  // Plano 036: o React Query sabe da rede e do foco pelo mesmo listener
+  it('NetInfo avisa o onlineManager: false explícito desliga, null continua online', () => {
+    let netInfoCallback: ((state: { isConnected: boolean | null }) => void) | null = null
+    mockNetInfoAddEventListener.mockImplementation(
+      (cb: (state: { isConnected: boolean | null }) => void) => {
+        netInfoCallback = cb
+        return jest.fn()
+      }
+    )
+    const cleanup = startSyncListener()
+
+    netInfoCallback!({ isConnected: false })
+    expect(onlineManager.isOnline()).toBe(false)
+    netInfoCallback!({ isConnected: null })
+    expect(onlineManager.isOnline()).toBe(true)
+
+    cleanup()
+  })
+
+  it('AppState avisa o focusManager', () => {
+    let appStateCallback: ((state: string) => void) | null = null
+    appStateSpy.mockImplementation((_event: string, cb: (state: string) => void) => {
+      appStateCallback = cb
+      return { remove: jest.fn() }
+    })
+    const cleanup = startSyncListener()
+
+    appStateCallback!('background')
+    expect(focusManager.isFocused()).toBe(false)
+    appStateCallback!('active')
+    expect(focusManager.isFocused()).toBe(true)
+
+    cleanup()
   })
 
   it('cleanup remove listener do NetInfo e do AppState', () => {
