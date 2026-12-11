@@ -18,6 +18,8 @@ import { getCredentials } from './utils'
 import { decryptCredential } from '../../lib/protheus-crypto'
 import { assertSafeUrl } from '../../lib/url-validator'
 import { logProtheusCall } from './protheus-logger'
+import { AppError } from '../../lib/errors'
+import { isPrismaError, toPublicIntegrationError } from '../../lib/public-error'
 
 const companyIdSchema = z.object({
   companyId: z.string().uuid('companyId deve ser um UUID válido'),
@@ -90,6 +92,9 @@ export default async function syncRoutes(app: FastifyInstance) {
           // Erros de configuração (AppError 422) sobem para o handler global;
           // falhas de comunicação com o ERP viram 502
           if (err instanceof Error && 'statusCode' in err) throw err
+          // Erro do banco no upsert vai ao handler global (500 genérico + log):
+          // o texto do Prisma não é diagnóstico do ADMIN — plano 032
+          if (isPrismaError(err)) throw err
           app.log.error({ err }, `Falha ao sincronizar ${endpoint.label} com Protheus`)
           return reply
             .status(502)
@@ -295,9 +300,11 @@ export default async function syncRoutes(app: FastifyInstance) {
       return reply.send(result)
     } catch (err) {
       if (err instanceof Error && 'statusCode' in err) throw err
-      return reply
-        .status(502)
-        .send({ message: err instanceof Error ? err.message : 'Erro desconhecido' })
+      // Quem chama é o app do vendedor: mensagem pública, sem a URL do
+      // apiMetaVend, e o mesmo 502 de antes — plano 032
+      const pub = toPublicIntegrationError(err)
+      if (!(pub instanceof AppError)) throw err // Prisma → handler global
+      return reply.status(502).send({ message: pub.message })
     }
   })
 }
