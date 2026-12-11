@@ -37,6 +37,7 @@ import { initBillingScheduler } from './modules/billing/jobs/billing-scheduler'
 import { authenticate } from './middleware/authenticate'
 import { env } from './lib/env'
 import { registerErrorHandling } from './lib/error-handler'
+import { redactQuery } from './lib/log-redact'
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -55,6 +56,18 @@ export async function buildApp(): Promise<FastifyInstance> {
     trustProxy: env.TRUST_PROXY_HOPS,
     logger: {
       level: env.NODE_ENV === 'production' ? 'info' : 'debug',
+      // Os mesmos campos do serializador padrão do Fastify 5, com a query sem
+      // os valores: a busca de clientes levava CPF/CNPJ ao log (plano 032)
+      serializers: {
+        req: (req) => ({
+          method: req.method,
+          url: redactQuery(req.url),
+          version: req.headers?.['accept-version'] as string | undefined,
+          host: req.host,
+          remoteAddress: req.ip,
+          remotePort: req.socket?.remotePort,
+        }),
+      },
     },
   })
 
