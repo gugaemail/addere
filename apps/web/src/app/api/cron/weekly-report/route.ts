@@ -1,17 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@addere/db'
 import { sendWeeklyReport } from '@/lib/email/sendWeeklyReport'
+import { isCronAuthorized } from '@/lib/pilot-auth'
 
 export async function GET(req: NextRequest) {
-  // Vercel Cron envia "Authorization: Bearer <CRON_SECRET>"
-  // Chamadas manuais podem usar o header "x-cron-secret" como alternativa
-  const authHeader = req.headers.get('authorization')
-  const manualSecret = req.headers.get('x-cron-secret')
-  const expected = process.env.CRON_SECRET
-
-  const authorized = authHeader === `Bearer ${expected}` || manualSecret === expected
-
-  if (!authorized) {
+  // Vercel Cron envia "Authorization: Bearer <CRON_SECRET>"; chamadas manuais
+  // podem usar o header "x-cron-secret". Sem CRON_SECRET, ninguém (plano 032)
+  if (!isCronAuthorized(req)) {
     return NextResponse.json({ message: 'Não autorizado' }, { status: 401 })
   }
 
