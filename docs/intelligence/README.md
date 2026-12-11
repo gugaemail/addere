@@ -296,7 +296,7 @@ O banco (Neon) não é acessível localmente. Fluxo para criar uma migration:
    ```
 
 3. Validar antes do PR (checklist do plano, §9):
-   - banco limpo → `migrate deploy` → `migrate diff --from-url <banco> --to-schema-datamodel` retorna vazio;
+   - banco limpo → `migrate deploy` → `migrate diff --from-url <banco> --to-schema-datamodel` retorna vazio — a CI faz esta checagem em todo PR (job `db-migrations`, plano 034);
    - banco simulando produção (colunas já existentes) → `migrate deploy` aplica sem erro.
 4. Nunca editar migration já aplicada em staging/produção.
 
