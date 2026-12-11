@@ -10,7 +10,12 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { Spinner } from '@/components/ui/Spinner'
 import { getApiErrorMessage } from '@/lib/api'
-import { useCompanyOrders, useCancelOrder, useOrderPayload } from '@/hooks/useCompany'
+import {
+  useCompanyOrders,
+  useCancelOrder,
+  useOrderPayload,
+  useResetCompanyOrder,
+} from '@/hooks/useCompany'
 import { ConfirmModal } from '../ConfirmModal'
 import {
   TabSection,
@@ -23,6 +28,13 @@ import {
   toggleSort,
   type SortConfig,
 } from './shared'
+
+// SYNCED sem número: o envio não teve confirmação do Protheus (timeout ou
+// "Retorno 100" sem número) e o pedido pode estar no ERP. Precisa de gente: o
+// admin confere pelo C5_XIDPED antes de liberar o reenvio (plano 025)
+function awaitingConfirmation(order: CompanyOrder): boolean {
+  return order.status === 'SYNCED' && !order.protheusOrderId
+}
 
 function OrderStatusBadge({ status }: { status: OrderStatus | string }) {
   const variants: Record<string, 'warning' | 'success' | 'danger'> = {
@@ -162,9 +174,11 @@ function OrderJsonModal({
 export function OrdersTab({ companyId }: { companyId: string }) {
   const { data: orders = [] } = useCompanyOrders(companyId)
   const cancelOrder = useCancelOrder(companyId)
+  const resetOrder = useResetCompanyOrder(companyId)
 
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null)
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null)
+  const [confirmRelease, setConfirmRelease] = useState<string | null>(null)
   const [jsonOrder, setJsonOrder] = useState<CompanyOrder | null>(null)
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -221,7 +235,18 @@ export function OrdersTab({ companyId }: { companyId: string }) {
     },
     { key: 'items', header: 'Itens', className: 'text-center', render: (o) => o.items.length },
     { key: 'total', header: 'Total', render: (o) => <>R$ {Number(o.total).toFixed(2)}</> },
-    { key: 'status', header: 'Status', render: (o) => <OrderStatusBadge status={o.status} /> },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (o) =>
+        awaitingConfirmation(o) ? (
+          <span title={o.protheusStatus ?? undefined}>
+            <Badge variant="warning">Sem confirmação</Badge>
+          </span>
+        ) : (
+          <OrderStatusBadge status={o.status} />
+        ),
+    },
     {
       key: 'date',
       header: <SortHeader label="Data" col="date" sort={sort} onSort={onSort} />,
@@ -249,6 +274,18 @@ export function OrdersTab({ companyId }: { companyId: string }) {
           >
             JSON
           </Button>
+          {awaitingConfirmation(o) && (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={(e) => {
+                e.stopPropagation()
+                setConfirmRelease(o.id)
+              }}
+            >
+              Liberar para reenvio
+            </Button>
+          )}
           {o.status !== 'CANCELLED' && (
             <Button
               variant="danger-outline"
@@ -317,6 +354,16 @@ export function OrdersTab({ companyId }: { companyId: string }) {
           confirmLabel="Sim, cancelar"
           onConfirm={() => cancelOrder.mutate(confirmCancel)}
           onClose={() => setConfirmCancel(null)}
+        />
+      )}
+
+      {confirmRelease && (
+        <ConfirmModal
+          title="Liberar para reenvio?"
+          description={`Confira no Protheus, pelo campo C5_XIDPED = ${confirmRelease}, que este pedido NÃO foi gravado. Se ele estiver lá, não libere: o reenvio cria um pedido duplicado.`}
+          confirmLabel="Liberar para reenvio"
+          onConfirm={() => resetOrder.mutate(confirmRelease)}
+          onClose={() => setConfirmRelease(null)}
         />
       )}
     </>
