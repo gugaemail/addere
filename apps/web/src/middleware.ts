@@ -30,7 +30,7 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // /api/* fica fora: essas rotas têm autenticação própria (CRON_SECRET/Bearer);
-  // o redirect para /login quebrava o Vercel Cron e o health-check
+  // /api/* fica fora: hoje só o health-check, que não tem sessão (o cron do
+  // relatório do piloto foi para a API no plano 040); o redirect para /login o quebrava
   matcher: ['/((?!api|_next/static|_next/image|favicon.ico).*)'],
 }
