@@ -1,7 +1,7 @@
 // Plano do dia (E13/Fase 2) — lista de paradas do ranking com edição
 // (arrasto, setas, tirar do dia), check-in e navegação. Toggle Lista/Mapa e
 // atalho para a Semana (E18). Funciona do cache offline.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native'
 import DraggableFlatList, {
   ScaleDecorator,
@@ -174,23 +174,34 @@ export default function RotaScreen() {
     [plan, planPatch]
   )
 
+  // Paradas com "Cheguei" em andamento (plano 030): o GPS espera até 5s, e o
+  // segundo toque nesse meio gerava outra visita com outro clientId — o
+  // servidor funde as duas e o resultado da segunda nunca acha a visita
+  const checkInInFlight = useRef<Set<string>>(new Set())
+
   // Cheguei: registra a visita na fila (GPS 5s, nunca bloqueia) e abre a tela
   const checkIn = useCallback(
     async (item: VisitPlanItemDto) => {
-      const clientId = generateUuid()
-      const position = await getVisitPosition()
-      visits.checkIn({
-        clientId,
-        planItemId: item.id,
-        customerCode: item.customerCode,
-        loja: item.loja,
-        arrivedAt: new Date().toISOString(),
-        lat: position?.lat ?? null,
-        lng: position?.lng ?? null,
-        accuracyM: position?.accuracyM ?? null,
-      })
-      pilotTracker.track({ type: 'VISIT_CHECKIN', metadata: { hasGps: !!position } })
-      router.push({ pathname: '/rota/visita/[itemId]', params: { itemId: item.id, clientId } })
+      if (checkInInFlight.current.has(item.id)) return
+      checkInInFlight.current.add(item.id)
+      try {
+        const clientId = generateUuid()
+        const position = await getVisitPosition()
+        visits.checkIn({
+          clientId,
+          planItemId: item.id,
+          customerCode: item.customerCode,
+          loja: item.loja,
+          arrivedAt: new Date().toISOString(),
+          lat: position?.lat ?? null,
+          lng: position?.lng ?? null,
+          accuracyM: position?.accuracyM ?? null,
+        })
+        pilotTracker.track({ type: 'VISIT_CHECKIN', metadata: { hasGps: !!position } })
+        router.push({ pathname: '/rota/visita/[itemId]', params: { itemId: item.id, clientId } })
+      } finally {
+        checkInInFlight.current.delete(item.id)
+      }
     },
     [visits, router]
   )
