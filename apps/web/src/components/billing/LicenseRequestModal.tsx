@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
 import { Modal } from '@/components/ui/Modal'
 import { Textarea } from '@/components/ui/Textarea'
+import { useAuth } from '@/contexts/AuthContext'
 import { useCreateLicenseRequest } from '@/hooks/useBilling'
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api'
 import { monthlyIncrease, parseLicenseQuantity } from '@/lib/seats'
@@ -29,6 +30,7 @@ export function LicenseRequestModal({
   onChanged: () => void
 }) {
   const create = useCreateLicenseRequest()
+  const { refreshUser } = useAuth()
   const [quantityText, setQuantityText] = useState('1')
   const [message, setMessage] = useState('')
 
@@ -54,8 +56,15 @@ export function LicenseRequestModal({
           toast.error(getApiErrorMessage(err, 'Erro ao enviar o pedido.'))
           // Preço novo: o modal continua aberto e passa a mostrar o valor atual
           if (code === 'LICENSE_PRICE_CHANGED') onChanged()
-          // Já há pedido, ou o indicado mudou com a página aberta
-          if (code === 'LICENSE_REQUEST_PENDING' || code === 'NOT_DESIGNATED_ADMIN') {
+          // Quem pede deixou de ser ADMIN com a página aberta (plano 023): relê
+          // o /auth/me, que traz o papel novo, e a tela se ajusta
+          if (code === 'NOT_COMPANY_ADMIN') void refreshUser().catch(() => undefined)
+          // Já há pedido, ou o indicado (ou o papel) mudou com a página aberta
+          if (
+            code === 'LICENSE_REQUEST_PENDING' ||
+            code === 'NOT_DESIGNATED_ADMIN' ||
+            code === 'NOT_COMPANY_ADMIN'
+          ) {
             onChanged()
             onClose()
           }

@@ -133,6 +133,9 @@ describe('empresa bloqueada por atraso: 403 nas rotas de negócio', () => {
       where: { id: ADMIN },
       select: {
         active: true,
+        // Plano 023: papel e empresa também vêm desta consulta
+        role: true,
+        companyId: true,
         company: { select: { active: true, accessBlockedAt: true, accessBlockReason: true } },
       },
     })
@@ -196,6 +199,13 @@ describe('empresa bloqueada: as exceções continuam abertas', () => {
 describe('quem nunca é bloqueado', () => {
   it('SUPERADMIN, mesmo com o mock devolvendo empresa bloqueada → GET /companies 200', async () => {
     company = companyRow({ ...OVERDUE, active: false })
+    // O authenticate lê o papel do banco (plano 023): a linha é a do SUPERADMIN,
+    // ainda com a empresa bloqueada no mock
+    prismaMock.user.findUnique.mockImplementation(async () => ({
+      ...userRow(),
+      id: 'super-1',
+      role: 'SUPERADMIN',
+    }))
     const res = await get('/companies', 'super')
     expect(res.statusCode).toBe(200)
   })

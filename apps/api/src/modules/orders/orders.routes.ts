@@ -99,7 +99,7 @@ export default async function ordersRoutes(app: FastifyInstance) {
   app.get('/:id/status', auth, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string }
     try {
-      const result = await consultOrderStatus(id, request.user.companyId!)
+      const result = await consultOrderStatus(id, request.user.companyId!, await ownersOf(request))
       return reply.send(result)
     } catch (err) {
       toUnprocessable(err)
@@ -113,7 +113,10 @@ export default async function ordersRoutes(app: FastifyInstance) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string }
       try {
-        const result = await syncOrderToProtheus(id, request.user.companyId!)
+        // Recorte de leitura, não "só o dono": o gerente envia pelo app os
+        // pedidos da equipe (plano 024)
+        const owners = await ownersOf(request)
+        const result = await syncOrderToProtheus(id, request.user.companyId!, owners)
         return reply.send(result)
       } catch (err) {
         toUnprocessable(err)

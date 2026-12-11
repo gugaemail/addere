@@ -1,4 +1,5 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
+import { prisma } from '@addere/db'
 import { authenticate, requireSuperAdmin } from '../../middleware/authenticate'
 import { requireCompanyScope } from '../../middleware/require-company'
 import {
@@ -30,6 +31,8 @@ import {
 import { createBranch, updateBranch, toggleBranchActive } from '../branches/branches.service'
 import { applySchedule } from '../sync/scheduler'
 import { previewOrderPayload } from '../sync/sync.service'
+import { resetOrderToPending } from '../orders/orders.service'
+import { notFound, unprocessable } from '../../lib/errors'
 import {
   createCompanySchema,
   updateCompanySchema,
@@ -133,7 +136,7 @@ export default async function companiesRoutes(app: FastifyInstance) {
   app.post('/:id/users', companyScoped, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string }
     const input = createCompanyUserSchema.parse(request.body)
-    const user = await createUser(id, input)
+    const user = await createUser(id, input, request.user)
     return reply.status(201).send(user)
   })
 
@@ -143,7 +146,8 @@ export default async function companiesRoutes(app: FastifyInstance) {
     companyScoped,
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id, userId } = request.params as { id: string; userId: string }
-      return reply.send(await updateUser(id, userId, updateCompanyUserSchema.parse(request.body)))
+      const input = updateCompanyUserSchema.parse(request.body)
+      return reply.send(await updateUser(id, userId, input, request.user))
     }
   )
 
@@ -154,7 +158,7 @@ export default async function companiesRoutes(app: FastifyInstance) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id, userId } = request.params as { id: string; userId: string }
       const { active } = toggleActiveSchema.parse(request.body)
-      return reply.send(await toggleUserActive(id, userId, active))
+      return reply.send(await toggleUserActive(id, userId, active, request.user))
     }
   )
 
@@ -260,6 +264,27 @@ export default async function companiesRoutes(app: FastifyInstance) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id, orderId } = request.params as { id: string; orderId: string }
       return reply.send(await cancelOrder(id, orderId))
+    }
+  )
+
+  // PATCH /companies/:id/orders/:orderId/reset-pending — libera para reenvio o
+  // pedido que ficou SYNCED sem número (plano 025). O admin confere antes no
+  // Protheus, pelo C5_XIDPED, que o pedido NÃO foi gravado.
+  app.patch(
+    '/:id/orders/:orderId/reset-pending',
+    companyScoped,
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id, orderId } = request.params as { id: string; orderId: string }
+      const order = await prisma.order.findFirst({
+        where: { id: orderId, companyId: id },
+        select: { protheusOrderId: true },
+      })
+      if (!order) throw notFound('Pedido não encontrado')
+      // Pedido com número está no ERP: reenviar duplicaria
+      if (order.protheusOrderId) {
+        throw unprocessable('Pedido com número do Protheus não é liberado para reenvio')
+      }
+      return reply.send(await resetOrderToPending(id, orderId))
     }
   )
 

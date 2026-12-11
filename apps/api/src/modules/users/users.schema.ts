@@ -29,7 +29,7 @@ export const createUserSchema = z.object({
   role: z.enum(['ADMIN', 'SALESPERSON']),
   // Apenas SUPERADMIN pode indicar a empresa; demais roles herdam a própria
   companyId: z.string().uuid().optional(),
-  copyPermissionsFromUserId: z.string().optional(),
+  copyPermissionsFromUserId: z.string().uuid().optional(),
   // Perfil "Gerente" do painel = role SALESPERSON + intel.manager (decisão D3:
   // o enum Role não ganha valor novo). A permissão nunca é default do role.
   intelManager: z.boolean().optional(),

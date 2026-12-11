@@ -108,7 +108,7 @@ async function assertOrderRefsBelongToCompany(
  */
 type OrderOwners = string | string[] | null
 
-function ownerWhere(owners: OrderOwners) {
+export function ownerWhere(owners: OrderOwners) {
   if (owners === null) return {}
   return Array.isArray(owners) ? { userId: { in: owners } } : { userId: owners }
 }

@@ -304,3 +304,76 @@ describe('GET /companies/:id/orders/:orderId/payload — JSON do pedido', () => 
     expect(res.statusCode).toBe(403)
   })
 })
+
+// Plano 025: o pedido que ficou SYNCED sem número (envio sem confirmação) é
+// liberado para reenvio pelo admin, depois de conferir no Protheus
+describe('PATCH /companies/:id/orders/:orderId/reset-pending', () => {
+  const ORDER = 'order-sem-numero'
+  const release = (who: keyof typeof tokens, companyId = COMPANY_A) =>
+    app.inject({
+      method: 'PATCH',
+      url: `/companies/${companyId}/orders/${ORDER}/reset-pending`,
+      headers: auth(who),
+    })
+
+  beforeEach(() => {
+    prismaMock.order.findFirst.mockImplementation(
+      async (args: { where: { id: string; companyId: string } }) =>
+        args.where.id === ORDER && args.where.companyId === COMPANY_A
+          ? { id: ORDER, companyId: COMPANY_A, status: 'SYNCED', protheusOrderId: null }
+          : null
+    )
+    prismaMock.order.update.mockResolvedValue({ id: ORDER, status: 'PENDING' })
+  })
+
+  it('ADMIN da empresa libera: o pedido volta a PENDING', async () => {
+    const res = await release('adminA')
+    expect(res.statusCode).toBe(200)
+    expect(prismaMock.order.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: ORDER },
+        data: { status: 'PENDING', protheusOrderId: null, syncedAt: null },
+      })
+    )
+  })
+
+  it('ADMIN de outra empresa → 403, sem escrever', async () => {
+    const res = await release('adminA', COMPANY_B)
+    expect(res.statusCode).toBe(403)
+    expect(prismaMock.order.update).not.toHaveBeenCalled()
+  })
+
+  it('vendedor → 403', async () => {
+    const res = await release('salesA')
+    expect(res.statusCode).toBe(403)
+  })
+
+  it('pedido com número do Protheus → 422, sem escrever', async () => {
+    prismaMock.order.findFirst.mockResolvedValue({
+      id: ORDER,
+      status: 'SYNCED',
+      protheusOrderId: '012283',
+    })
+    const res = await release('adminA')
+    expect(res.statusCode).toBe(422)
+    expect(res.json().message).toMatch(/número do Protheus/)
+    expect(prismaMock.order.update).not.toHaveBeenCalled()
+  })
+
+  it('pedido que não é SYNCED (ex.: cancelado) → 422 do resetOrderToPending', async () => {
+    prismaMock.order.findFirst.mockResolvedValue({
+      id: ORDER,
+      status: 'CANCELLED',
+      protheusOrderId: null,
+    })
+    const res = await release('adminA')
+    expect(res.statusCode).toBe(422)
+    expect(prismaMock.order.update).not.toHaveBeenCalled()
+  })
+
+  it('pedido de outra empresa pelo id → 404', async () => {
+    prismaMock.order.findFirst.mockResolvedValue(null)
+    const res = await release('super')
+    expect(res.statusCode).toBe(404)
+  })
+})

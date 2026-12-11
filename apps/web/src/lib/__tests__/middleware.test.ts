@@ -31,6 +31,11 @@ describe('middleware config.matcher', () => {
     expect(matchesMiddleware('/favicon.ico')).toBe(false)
   })
 
+  it('não casa o túnel do Sentry (plano 044: sem sessão, o erro era redirecionado)', () => {
+    expect(matchesMiddleware('/monitoring')).toBe(false)
+    expect(matchesMiddleware('/monitoring?o=1&p=2')).toBe(false)
+  })
+
   it('casa páginas da aplicação', () => {
     expect(matchesMiddleware('/')).toBe(true)
     expect(matchesMiddleware('/login')).toBe(true)
@@ -90,5 +95,47 @@ describe('middleware — destino do login', () => {
 
     const location = new URL(middleware(request).headers.get('location') as string)
     expect(location.pathname).toBe('/')
+  })
+})
+
+describe('middleware — CSP com nonce (plano 044)', () => {
+  const nonceOf = (csp: string | null) => /'nonce-([^']+)'/.exec(csp ?? '')?.[1]
+
+  it('página interna com sessão sai com a CSP e o nonce', () => {
+    const res = middleware(makeRequest('/dashboard', { session: true }))
+    const csp = res.headers.get('content-security-policy')
+
+    expect(res.status).toBe(200)
+    expect(csp).toContain("'nonce-")
+    const scriptSrc = csp?.split('; ').find((d) => d.startsWith('script-src '))
+    expect(scriptSrc).not.toContain("'unsafe-inline'")
+  })
+
+  it('o nonce muda a cada requisição', () => {
+    const first = middleware(makeRequest('/dashboard', { session: true }))
+    const second = middleware(makeRequest('/dashboard', { session: true }))
+
+    const a = nonceOf(first.headers.get('content-security-policy'))
+    const b = nonceOf(second.headers.get('content-security-policy'))
+    expect(a).toBeTruthy()
+    expect(b).toBeTruthy()
+    expect(a).not.toBe(b)
+  })
+
+  it('a requisição repassada ao Next leva o mesmo nonce e a mesma CSP', () => {
+    const res = middleware(makeRequest('/login'))
+    const csp = res.headers.get('content-security-policy')
+
+    // O Next expõe os cabeçalhos sobrescritos da requisição como
+    // x-middleware-request-<nome> na resposta do NextResponse.next
+    expect(res.headers.get('x-middleware-request-x-nonce')).toBe(nonceOf(csp))
+    expect(res.headers.get('x-middleware-request-content-security-policy')).toBe(csp)
+  })
+
+  it('redirecionamento não leva CSP (a página de destino monta a dela)', () => {
+    const res = middleware(makeRequest('/dashboard'))
+
+    expect(res.status).toBe(307)
+    expect(res.headers.get('content-security-policy')).toBeNull()
   })
 })
