@@ -92,7 +92,12 @@ export default async function authRoutes(app: FastifyInstance) {
           },
         })
       } catch (err) {
-        return reply.status(401).send({ message: (err as Error).message })
+        // AppError (credencial, token, usuário inativo) responde como antes; o
+        // resto vai ao handler global (500 genérico + log) — plano 032
+        if (err instanceof AppError) {
+          return reply.status(err.statusCode).send({ message: err.message })
+        }
+        throw err
       }
     }
   )
@@ -145,7 +150,12 @@ export default async function authRoutes(app: FastifyInstance) {
 
         return reply.send({ accessToken, refreshToken: newToken })
       } catch (err) {
-        return reply.status(401).send({ message: (err as Error).message })
+        // AppError (credencial, token, usuário inativo) responde como antes; o
+        // resto vai ao handler global (500 genérico + log) — plano 032
+        if (err instanceof AppError) {
+          return reply.status(err.statusCode).send({ message: err.message })
+        }
+        throw err
       }
     }
   )
@@ -293,7 +303,12 @@ export default async function authRoutes(app: FastifyInstance) {
         await resetPassword(result.data.token, result.data.newPassword)
         return reply.send({ message: 'Senha redefinida com sucesso.' })
       } catch (err) {
-        return reply.status(400).send({ message: (err as Error).message })
+        // AppError (credencial, token, usuário inativo) responde como antes; o
+        // resto vai ao handler global (500 genérico + log) — plano 032
+        if (err instanceof AppError) {
+          return reply.status(err.statusCode).send({ message: err.message })
+        }
+        throw err
       }
     }
   )
