@@ -497,6 +497,8 @@ export type BillingErrorCode =
   | 'DESIGNATED_ADMIN_REQUIRED'
   | 'DESIGNATED_ADMIN_INVALID'
   | 'NOT_DESIGNATED_ADMIN'
+  // Plano 023: guarda das rotas /billing/me, com o papel lido do banco
+  | 'NOT_COMPANY_ADMIN'
   | 'CONTRACT_FIELDS_MISSING'
   | 'DOCUMENT_ALREADY_SENT'
   | 'DOCUMENT_NOT_PENDING'
