@@ -97,7 +97,9 @@ export function saoPauloYm(date: Date = new Date()): string {
 const YMD = /^(\d{4})-(\d{2})-(\d{2})$/
 const TIME = /^(\d{2}):(\d{2})(?::(\d{2}))?$/
 
-function wallClockUtc(p: Pick<ZonedParts, 'year' | 'month' | 'day' | 'hour' | 'minute' | 'second'>) {
+function wallClockUtc(
+  p: Pick<ZonedParts, 'year' | 'month' | 'day' | 'hour' | 'minute' | 'second'>
+) {
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
 }
 

@@ -39,9 +39,7 @@ describe('dia e mês de São Paulo', () => {
 describe('relógio de parede → instante', () => {
   it('saoPauloInstant: 0h e hora com segundos', () => {
     expect(saoPauloInstant('2026-12-11').toISOString()).toBe('2026-12-11T03:00:00.000Z')
-    expect(saoPauloInstant('2026-10-29', '13:11:53').toISOString()).toBe(
-      '2026-10-29T16:11:53.000Z'
-    )
+    expect(saoPauloInstant('2026-10-29', '13:11:53').toISOString()).toBe('2026-10-29T16:11:53.000Z')
   })
 
   it('saoPauloDayStart e saoPauloMonthStart contam o dia/mês de São Paulo', () => {

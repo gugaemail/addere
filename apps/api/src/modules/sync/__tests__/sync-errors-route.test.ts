@@ -99,10 +99,13 @@ describe('GET /sync/metas — erro do Protheus', () => {
 describe('POST /sync/products — erro na sincronização do ADMIN', () => {
   it('erro do Prisma no upsert → 500 genérico', async () => {
     syncProducts.mockRejectedValue(
-      new Prisma.PrismaClientKnownRequestError('Timed out fetching a new connection at db.interno', {
-        code: 'P2024',
-        clientVersion: '5.0.0',
-      })
+      new Prisma.PrismaClientKnownRequestError(
+        'Timed out fetching a new connection at db.interno',
+        {
+          code: 'P2024',
+          clientVersion: '5.0.0',
+        }
+      )
     )
     const res = await products()
     expect(res.statusCode).toBe(500)
