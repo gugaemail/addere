@@ -1,0 +1,124 @@
+import { describe, it, expect } from 'vitest'
+import {
+  saoPauloHour,
+  isLastDayOfMonthSaoPaulo,
+  findDuplicateOrderGroups,
+  isSuspiciousUnitPrice,
+  maxRowsInMetadata,
+  urlHostOnly,
+  type OrderForDuplicates,
+} from '../impact-check'
+
+describe('saoPauloHour', () => {
+  it('converte o instante UTC para a hora de São Paulo', () => {
+    expect(saoPauloHour(new Date('2026-12-11T01:30:00Z'))).toBe(22)
+    expect(saoPauloHour(new Date('2026-12-11T03:00:00Z'))).toBe(0)
+    expect(saoPauloHour(new Date('2026-12-11T15:59:00Z'))).toBe(12)
+  })
+})
+
+describe('isLastDayOfMonthSaoPaulo', () => {
+  it('usa o calendário de São Paulo, não o UTC', () => {
+    // 22h de 30/11 em SP, já 01/12 em UTC
+    expect(isLastDayOfMonthSaoPaulo(new Date('2026-12-01T01:00:00Z'))).toBe(true)
+    // 01/12 em SP
+    expect(isLastDayOfMonthSaoPaulo(new Date('2026-12-01T15:00:00Z'))).toBe(false)
+  })
+
+  it('reconhece fevereiro e dezembro', () => {
+    expect(isLastDayOfMonthSaoPaulo(new Date('2027-02-28T15:00:00Z'))).toBe(true)
+    expect(isLastDayOfMonthSaoPaulo(new Date('2028-02-28T15:00:00Z'))).toBe(false) // bissexto
+    expect(isLastDayOfMonthSaoPaulo(new Date('2026-12-31T15:00:00Z'))).toBe(true)
+  })
+})
+
+describe('findDuplicateOrderGroups', () => {
+  const base = new Date('2026-12-10T14:00:00Z').getTime()
+  const min = 60_000
+  const order = (id: string, offsetMin: number, over: Partial<OrderForDuplicates> = {}) => ({
+    id,
+    userId: 'u1',
+    customerId: 'c1',
+    total: '150.00',
+    createdAt: new Date(base + offsetMin * min),
+    ...over,
+  })
+
+  it('encadeia pedidos iguais dentro da janela e deixa de fora o que vem depois', () => {
+    const groups = findDuplicateOrderGroups(
+      [order('a', 0), order('b', 4), order('c', 8), order('d', 38)],
+      10 * min
+    )
+    expect(groups).toEqual([['a', 'b', 'c']])
+  })
+
+  it('não junta vendedor, cliente ou total diferentes', () => {
+    const groups = findDuplicateOrderGroups(
+      [
+        order('a', 0),
+        order('b', 1, { userId: 'u2' }),
+        order('c', 2, { customerId: 'c2' }),
+        order('d', 3, { total: '151.00' }),
+      ],
+      10 * min
+    )
+    expect(groups).toEqual([])
+  })
+
+  it('aceita a entrada fora de ordem', () => {
+    const groups = findDuplicateOrderGroups([order('b', 5), order('a', 0)], 10 * min)
+    expect(groups).toEqual([['a', 'b']])
+  })
+})
+
+describe('isSuspiciousUnitPrice', () => {
+  it('marca o preço cem vezes menor que o da tabela', () => {
+    expect(isSuspiciousUnitPrice(1.23, 1234.5)).toBe(true)
+  })
+
+  it('não marca desconto comum', () => {
+    expect(isSuspiciousUnitPrice(1100, 1234.5)).toBe(false)
+  })
+
+  it('não marca quando a tabela é menor que 10', () => {
+    expect(isSuspiciousUnitPrice(0.05, 5)).toBe(false)
+  })
+})
+
+describe('maxRowsInMetadata', () => {
+  it('acha o maior rows em objeto aninhado', () => {
+    expect(maxRowsInMetadata({ rows: 10, nested: { deep: { rows: 42_000 } } })).toBe(42_000)
+  })
+
+  it('acha o maior rows dentro de array (steps do nightly)', () => {
+    const metadata = {
+      steps: [
+        { step: 'sync:SALES', ok: true, detail: { mode: 'full', rows: 1200, synced: 1200 } },
+        { step: 'sync:OPEN_TITLES', ok: true, detail: { rows: 51_000 } },
+        { step: 'geo', ok: true, detail: { geocoded: 3 } },
+      ],
+    }
+    expect(maxRowsInMetadata(metadata)).toBe(51_000)
+  })
+
+  it('devolve 0 sem nenhuma chave rows numérica', () => {
+    expect(maxRowsInMetadata(null)).toBe(0)
+    expect(maxRowsInMetadata({ rows: '9000', other: 5 })).toBe(0)
+    expect(maxRowsInMetadata([])).toBe(0)
+  })
+})
+
+describe('urlHostOnly', () => {
+  it('devolve só protocolo, host e porta', () => {
+    expect(urlHostOnly('http://u:p@erp.cliente.com:8088/rest/X?a=1')).toBe(
+      'http://erp.cliente.com:8088'
+    )
+    expect(urlHostOnly('https://erp.cliente.com/rest')).toBe('https://erp.cliente.com')
+  })
+
+  it('devolve null para vazio ou URL que não abre', () => {
+    expect(urlHostOnly(null)).toBeNull()
+    expect(urlHostOnly('')).toBeNull()
+    expect(urlHostOnly('não é url')).toBeNull()
+  })
+})
