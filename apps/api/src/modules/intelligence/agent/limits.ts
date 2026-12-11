@@ -2,22 +2,15 @@
 // mensal da empresa. Os dois só valem para quem vai ao modelo — o cache não
 // custa nada, e o eval é teste da Addere (mas o custo dele entra no mês).
 import { prisma } from '@addere/db'
-import type { LlmBudgetDto } from '@addere/types'
+import { saoPauloDayStart, type LlmBudgetDto } from '@addere/types'
 import { env } from '../../../lib/env'
 import { captureError } from '../../../lib/sentry'
 import { sendLlmBudgetAlert, type BudgetAlertLevel } from '../../billing/llm-budget-alert'
 import { budgetDto, budgetUsedPct, companyMonthUsage } from '../../billing/llm-usage.service'
 
-const SP_DAY = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Sao_Paulo',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
-
 /** Meia-noite de hoje em São Paulo — o teto do vendedor zera aí, não às 21h (UTC) */
 export function spDayStart(now: Date): Date {
-  return new Date(`${SP_DAY.format(now)}T00:00:00-03:00`)
+  return saoPauloDayStart(now)
 }
 
 /** Modelo e orçamento da empresa: o que a geração precisa saber antes de ir ao modelo */

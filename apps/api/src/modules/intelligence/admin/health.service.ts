@@ -2,6 +2,7 @@
 import { prisma } from '@addere/db'
 import type { Company } from '@prisma/client'
 import type { GeoPrecision, HealthReport, IntelJob, IntelJobRunStatus, IntelligenceConfig } from '@addere/types'
+import { saoPauloInstant, zonedParts } from '@addere/types'
 import { mergeIntelligenceConfig } from './config.routes'
 import { summarizeAgentCalls } from '../agent/call-stats'
 
@@ -95,22 +96,12 @@ export function computeHealthyPct(components: number[]): number {
   return Math.round(mean)
 }
 
-/** Próximo noturno em São Paulo (UTC-3 fixo desde 2019, sem horário de verão). */
+/** Próximo noturno em São Paulo (deslocamento pelo Intl, plano 037). */
 export function nextNightlyAt(now: Date, syncHour: number): Date {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(now)
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
-  const hh = String(syncHour).padStart(2, '0')
-  const today = new Date(`${get('year')}-${get('month')}-${get('day')}T${hh}:00:00-03:00`)
-  return Number(get('hour')) < syncHour
-    ? today
-    : new Date(today.getTime() + 24 * 60 * 60 * 1000)
+  const p = zonedParts(now)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const today = saoPauloInstant(`${p.year}-${pad(p.month)}-${pad(p.day)}`, `${pad(syncHour)}:00`)
+  return p.hour < syncHour ? today : new Date(today.getTime() + 24 * 60 * 60 * 1000)
 }
 
 export interface ProtheusFixItem {

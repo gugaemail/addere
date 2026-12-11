@@ -1,6 +1,7 @@
 import { decryptCredential } from '../../lib/protheus-crypto'
 import { unprocessable } from '../../lib/errors'
 import type { CompanyCredentials } from './protheus.client'
+import { zonedParts } from '@addere/types'
 
 /**
  * Converte um valor de campo para string, retornando fallback se nulo/indefinido.
@@ -55,13 +56,6 @@ export function formatDateDDMMYYYY(date: Date): string {
   return `${dd}/${mm}/${yyyy}`
 }
 
-const SP_DDMMYYYY = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'America/Sao_Paulo',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-})
-
 /**
  * Dia de São Paulo de um instante, em dd/mm/aaaa (C5_EMISSAO). O servidor
  * roda em UTC: com os getters locais, um pedido das 21h às 23h59 de Brasília
@@ -69,7 +63,9 @@ const SP_DDMMYYYY = new Intl.DateTimeFormat('en-GB', {
  * parseProtheusDate (meia-noite UTC): para elas, formatDateDDMMYYYY.
  */
 export function formatDateDDMMYYYYSaoPaulo(date: Date): string {
-  return SP_DDMMYYYY.format(date)
+  const p = zonedParts(date)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(p.day)}/${pad(p.month)}/${p.year}`
 }
 
 export function buildPhone(ddd: string, tel: string): string | null {
