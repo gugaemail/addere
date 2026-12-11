@@ -509,51 +509,82 @@ custo de IA e infraestrutura.
 
 | Plano | Título | Prior. | Esforço | Risco | Depende de | Toca o app | Migration | Status |
 |---|---|---|---|---|---|---|---|---|
-| 019 | Impacto por empresa: script só de leitura para o Shell do Render | P1 | S | LOW | — | não | não | TODO |
+| 019 | Impacto por empresa: script só de leitura para o Shell do Render | P1 | S | LOW | — | não | não | DONE |
 
 **Onda 1 — dinheiro, pedido, segurança e custo (P1)**
 
 | Plano | Título | Prior. | Esforço | Risco | Depende de | Toca o app | Migration | Status |
 |---|---|---|---|---|---|---|---|---|
-| 020 | Dependências sem vulnerabilidade crítica (mesma major) | P1 | S | LOW | — (sozinho e primeiro) | não | não | TODO |
-| 021 | O carrinho grava o preço, a quantidade e o desconto que o vendedor vê | P1 | S | LOW | — | **sim**, OTA | não | TODO |
-| 022 | Pedido entra no Protheus com a data de São Paulo; meta pede o mês de SP | P1 | S | LOW | — | não | não | TODO |
-| 023 | Só o SUPERADMIN mexe em administrador; vendedor não herda poder de ADMIN | P1 | M | HIGH | — | não (painel sim) | não | TODO |
-| 024 | Cada vendedor vê só a própria carteira e os pedidos que pode ver | P1 | S | LOW | 019 | não | não | TODO |
-| 025 | Pedido aceito pelo Protheus nunca volta a PENDING (e o envio ganha testes) | P1 | M | MED | — | não (painel sim) | não | TODO |
-| 026 | Pedido reenviado pela fila do app não é criado duas vezes | P1 | M | MED | — | **sim**, OTA | **sim** | TODO |
-| 027 | Carga do Protheus cortada no teto falha alto | P1 | M | MED | 019 | não | não | TODO |
-| 028 | A IA respeita o teto e o orçamento; o eval fica com a Addere | P1 | M | LOW | 019 | não | não | TODO |
-| 029 | Sync de produtos e clientes não perde alteração | P1 | M | MED | 027, 019 | não | não | TODO |
-| 035 | O servidor só chama o Protheus em endereço público | P1 | M | MED | 019 | não | não | TODO |
-| 048 | Monitor de disponibilidade, com o mês fechado por escrito | P1 | S | LOW | decisão do usuário | não | não | TODO |
+| 020 | Dependências sem vulnerabilidade crítica (mesma major) | P1 | S | LOW | — (sozinho e primeiro) | não | não | DONE (fastify: ver notas) |
+| 021 | O carrinho grava o preço, a quantidade e o desconto que o vendedor vê | P1 | S | LOW | — | **sim**, OTA | não | DONE (falta o aparelho) |
+| 022 | Pedido entra no Protheus com a data de São Paulo; meta pede o mês de SP | P1 | S | LOW | — | não | não | DONE |
+| 023 | Só o SUPERADMIN mexe em administrador; vendedor não herda poder de ADMIN | P1 | M | HIGH | — | não (painel sim) | não | DONE |
+| 024 | Cada vendedor vê só a própria carteira e os pedidos que pode ver | P1 | S | LOW | 019 | não | não | DONE |
+| 025 | Pedido aceito pelo Protheus nunca volta a PENDING (e o envio ganha testes) | P1 | M | MED | — | não (painel sim) | não | DONE |
+| 026 | Pedido reenviado pela fila do app não é criado duas vezes | P1 | M | MED | — | **sim**, OTA | **sim** | DONE |
+| 027 | Carga do Protheus cortada no teto falha alto | P1 | M | MED | 019 | não | não | DONE |
+| 028 | A IA respeita o teto e o orçamento; o eval fica com a Addere | P1 | M | LOW | 019 | não | não | DONE |
+| 029 | Sync de produtos e clientes não perde alteração | P1 | M | MED | 027, 019 | não | não | DONE |
+| 035 | O servidor só chama o Protheus em endereço público | P1 | M | MED | 019 | não | não | DONE |
+| 048 | Monitor de disponibilidade, com o mês fechado por escrito | P1 | S | LOW | decisão do usuário | não | não | PARCIAL (falta o serviço) |
 
 **Onda 2 — P2**
 
 | Plano | Título | Prior. | Esforço | Risco | Depende de | Toca o app | Migration | Status |
 |---|---|---|---|---|---|---|---|---|
-| 030 | Nada se perde nem fica preso na fila do app | P2 | M | MED | 026 | **sim**, OTA | não | TODO |
-| 031 | Nada fica guardado além do prazo (logs, jobs, visitas) | P2 | S | LOW | — | não | não | TODO |
-| 032 | Erro interno fica no log, não na tela | P2 | M | LOW | 019 (melhor depois do 024) | não | não | TODO |
-| 033 | Tirar o `/help` e o `/uploads`, que ninguém chama | P2 | S | LOW | decisão do usuário | não | não | TODO |
-| 034 | A CI aplica as migrations num Postgres de verdade | P2 | M | LOW | — | não | não | TODO |
-| 036 | A busca do app funciona sem sinal; nada some depois do 500º | P2 | M | MED | 030 | **sim**, OTA (API antes) | não | TODO |
+| 030 | Nada se perde nem fica preso na fila do app | P2 | M | MED | 026 | **sim**, OTA | não | DONE (falta o aparelho) |
+| 031 | Nada fica guardado além do prazo (logs, jobs, visitas) | P2 | S | LOW | — | não | não | DONE |
+| 032 | Erro interno fica no log, não na tela | P2 | M | LOW | 019 (melhor depois do 024) | não | não | DONE |
+| 033 | Tirar o `/help` e o `/uploads`, que ninguém chama | P2 | S | LOW | decisão do usuário | não | não | REJEITADO (11/12) |
+| 034 | A CI aplica as migrations num Postgres de verdade | P2 | M | LOW | — | não | não | DONE |
+| 036 | A busca do app funciona sem sinal; nada some depois do 500º | P2 | M | MED | 030 | **sim**, OTA (API antes) | não | DONE (falta o aparelho) |
 
 **Onda 3 — P3**
 
 | Plano | Título | Prior. | Esforço | Risco | Depende de | Toca o app | Migration | Status |
 |---|---|---|---|---|---|---|---|---|
-| 037 | Um "hoje" de São Paulo só, na API, no painel e no app | P3 | M | LOW | 022 | **sim**, OTA | não | TODO |
-| 038 | Motor sem N+1, e jobs da Inteligência que não se atropelam | P3 | M | MED | — | não | **sim** | TODO |
-| 039 | Um deploy por commit, migration num lugar só, fontes no repositório | P3 | S | MED | 034; decisão do usuário | não | não | TODO |
-| 040 | Métricas e relatório do piloto saem do painel e vão para a API | P3 | M | MED | 032 | não | **sim** | TODO |
-| 041 | Painel no React 19.1.0, um React só no monorepo | P3 | M | MED | 040 | só `metro.config.js` | não | TODO |
-| 042 | Prisma 5 → 6, com estudo do 7 | P3 | M | MED | 034 (recomendado) | não | não | TODO |
-| 043 | O self-check cobra exatidão de contagens, dias e posições | P3 | S | MED | 019 | não | não | TODO |
-| 044 | Refresh token do painel só no cookie; script só com nonce | P3 | M | MED | — | não | não | TODO |
-| 045 | Índices para a carteira do vendedor e as vendas por data | P3 | S | LOW | 034 (recomendado) | não | **sim** | TODO |
-| 047 | Testes do painel: refresh de sessão e um hook | P3 | M | LOW | — | não | não | TODO |
-| 046 | Formatação igual em qualquer máquina; artefatos velhos fora do lint | P3 | S | LOW | **o último da série** | não | não | TODO |
+| 037 | Um "hoje" de São Paulo só, na API, no painel e no app | P3 | M | LOW | 022 | **sim**, OTA | não | DONE |
+| 038 | Motor sem N+1, e jobs da Inteligência que não se atropelam | P3 | M | MED | — | não | **sim** | DONE |
+| 039 | Um deploy por commit, migration num lugar só, fontes no repositório | P3 | S | MED | 034; decisão do usuário | não | não | PRONTO, fora do PR |
+| 040 | Métricas e relatório do piloto saem do painel e vão para a API | P3 | M | MED | 032 | não | **sim** | DONE (flag desligada) |
+| 041 | Painel no React 19.1.0, um React só no monorepo | P3 | M | MED | 040 | só `metro.config.js` | não | DONE |
+| 042 | Prisma 5 → 6, com estudo do 7 | P3 | M | MED | 034 (recomendado) | não | não | DONE |
+| 043 | O self-check cobra exatidão de contagens, dias e posições | P3 | S | MED | 019 | não | não | DONE (flag desligada) |
+| 044 | Refresh token do painel só no cookie; script só com nonce | P3 | M | MED | — | não | não | DONE (flag desligada) |
+| 045 | Índices para a carteira do vendedor e as vendas por data | P3 | S | LOW | 034 (recomendado) | não | **sim** | DONE |
+| 047 | Testes do painel: refresh de sessão e um hook | P3 | M | LOW | — | não | não | DONE |
+| 046 | Formatação igual em qualquer máquina; artefatos velhos fora do lint | P3 | S | LOW | **o último da série** | não | não | PARCIAL |
+
+#### Notas da execução (11/12/2026, branch `fix/fase7-auditoria`)
+
+Os planos foram executados em seis frentes paralelas e juntados numa branch só.
+Na junção, a suíte inteira passou (API 2094, painel 335, app 311), assim como o
+lint, os dois builds e todas as migrations num Postgres vazio, sem divergência
+com o schema.
+
+- **020:** o fastify 5.12 recusa o `trustProxy` numérico. Ele virou a função
+  `(endereço, salto) => salto < TRUST_PROXY_HOPS`, que é o que o número fazia.
+  A API só recebe tráfego pelo proxy do Render. O `@fastify/static` subiu para
+  a 11, porque o `/help` fica. Sobram 2 críticas e 24 altas no
+  `npm audit --omit=dev`, todas de ferramenta de desenvolvimento ou do CLI do
+  Prisma 6.
+- **023:** o papel e a empresa vêm do banco a cada requisição. O 403 do
+  `requireCompanyAdmin` ganhou `code: 'NOT_COMPANY_ADMIN'`, e o painel
+  recarrega com ele, como faz com o `NOT_DESIGNATED_ADMIN`.
+- **033:** rejeitado pelo usuário. O `/help` fica, e a Central de Ajuda
+  continua como direção de produto.
+- **039:** os commits estão prontos na branch local `fase7/t5-deps-ci` (de
+  `073ae2d` a `f04d81f`). Vão num PR próprio, depois deste e depois do passo 0
+  do usuário (Auto-Deploy em Off).
+- **040, 043 e 044:** entram desligados por flag. As flags são
+  `PILOT_WEEKLY_REPORT_ENABLED`, `INTEL_SELFCHECK_STRICT_INTEGERS` e
+  `AUTH_HIDE_REFRESH_FROM_BROWSER`. Ligar é passo do usuário, na ordem de cada
+  plano.
+- **046:** entrou a parte 1 (`.gitattributes`, ignores do ESLint e do
+  Prettier). A reformatação e o `format:check` na CI esperam o PR #317 e o
+  039. O `clean: true` do tsup espera confirmação.
+- **048:** entrou o modelo do fechamento mensal. Faltam o serviço, os
+  monitores e a data de início da medição.
 
 #### Publicação do app
 
@@ -592,10 +623,7 @@ custo de IA e infraestrutura.
 
 #### Decisões e ações que só o usuário toma
 
-- **033:**
-  - remover o `/help` (o plano) ou ligar a Central de Ajuda no app e no painel
-    (outro plano);
-  - confirmar o apagamento dos 3 arquivos do módulo. É regra do repositório.
+- **033:** decidido em 11/12/2026: o `/help` fica.
 - **039:**
   - Auto-Deploy do Render em **Off** nos dois serviços, **antes** do merge;
   - conferir a `DATABASE_URL_DIRECT` nos dois serviços;
@@ -864,8 +892,8 @@ Da auditoria de 11/12/2026:
   segura a segunda chamada.
 - **Deploy da API sem esperar a CI**: resolvido em 02/12 no painel do Render. O que sobra (Node 20
   no `deploy-api.yml`, Auto-Deploy) está no 039.
-- **`@fastify/static` 11** (a correção da vulnerabilidade é a major nova): dispensado se o 033
-  remover o módulo `/help`, que é o único usuário.
+- **`@fastify/static` 11**: seria dispensado se o 033 removesse o `/help`. O 033 foi
+  rejeitado, e a 11 entrou com o 020, sem mudança de opção nem de código.
 - **zod 4, Next 16, majors do expo-router e do sharp**: fora do 020. Dão trabalho de migração sem
   vulnerabilidade crítica por trás; entram quando houver motivo próprio.
 - **Índice parcial para a trava de jobs (038)**: rejeitado. O Prisma 5 não o representa, e a
