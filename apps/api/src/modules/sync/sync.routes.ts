@@ -71,7 +71,12 @@ export default async function syncRoutes(app: FastifyInstance) {
       run: (companyId) => syncProducts(companyId, 'reloadProducts', { prune: true }),
       preHandler: requireSuperAdmin,
     },
-    { path: '/customers', label: 'clientes', run: syncCustomers },
+    // Manual é sempre a carga completa, como a de produtos (plano 029)
+    {
+      path: '/customers',
+      label: 'clientes',
+      run: (companyId) => syncCustomers(companyId, 'syncCustomers', { full: true }),
+    },
     { path: '/transportadoras', label: 'transportadoras', run: syncTransportadoras },
     { path: '/cond-pags', label: 'condições de pagamento', run: syncCondPags },
   ]

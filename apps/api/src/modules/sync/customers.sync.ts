@@ -55,14 +55,24 @@ function customerFields(c: CustomerData) {
   }
 }
 
-export async function syncCustomers(companyId: string, operationLabel = 'syncCustomers') {
+/**
+ * Sincroniza os clientes da apiCliente. `full` é a carga completa (INTERV 0),
+ * a do botão do painel; `interv` é o INTERV calculado pelo auto-sync (âncora
+ * no último sync bom). Sem nenhum dos dois vale o INTERV da agenda.
+ */
+export async function syncCustomers(
+  companyId: string,
+  operationLabel = 'syncCustomers',
+  opts: { full?: boolean; interv?: number } = {}
+) {
   const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId } })
 
   if (!company.apiCliente) throw unprocessable('URL apiCliente não configurada')
 
   const creds = getCredentials(company)
   const schedule = (company.syncSchedule as SyncSchedule | null) ?? DEFAULT_SYNC_SCHEDULE
-  const INTERV = schedule.customers.interv ?? 0
+  // O ?. protege agenda antiga gravada sem a chave customers
+  const INTERV = opts.full ? 0 : (opts.interv ?? schedule.customers?.interv ?? 0)
   const t0 = Date.now()
 
   try {
