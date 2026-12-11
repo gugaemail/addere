@@ -177,7 +177,7 @@ export async function syncProducts(
   const t0 = Date.now()
 
   try {
-    const { records, totalRecords, totalFetched } = await fetchPaginated<ProductRecord>({
+    const { records, totalRecords, totalFetched, truncated } = await fetchPaginated<ProductRecord>({
       companyId,
       url: company.apiPord,
       creds,
@@ -197,6 +197,12 @@ export async function syncProducts(
         }
       },
     })
+    if (truncated) {
+      throw unprocessable(
+        `A apiPord passou de ${totalFetched} registros sem terminar — nada foi gravado. ` +
+          'Gravar a parte zeraria preço de produto cortado no meio (plano 027).'
+      )
+    }
 
     // A carga completa (INTERV = 0) traz todos os preços do produto e
     // substitui os gravados; a incremental traz só os registros alterados,

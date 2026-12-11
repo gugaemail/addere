@@ -12,6 +12,8 @@ const rawRows: Record<string, unknown>[] = []
 const sentBody: Record<string, unknown> = {}
 // Total que a API informa em paginas.total (0 = o que veio)
 const reported = { total: 0 }
+// A paginação parou no teto com a fonte ainda mandando registros (plano 027)
+const cut = { truncated: false }
 vi.mock('../paginated-fetch', () => ({
   fetchPaginated: async (opts: {
     bodyExtra: Record<string, unknown>
@@ -23,6 +25,7 @@ vi.mock('../paginated-fetch', () => ({
       records,
       totalRecords: reported.total || records.length,
       totalFetched: records.length,
+      truncated: cut.truncated,
     }
   },
 }))
@@ -69,6 +72,7 @@ beforeEach(() => {
   rawRows.length = 0
   for (const key of Object.keys(sentBody)) delete sentBody[key]
   reported.total = 0
+  cut.truncated = false
 })
 
 // Trechos do retorno real da apiPord (28/10/2026)
@@ -229,6 +233,21 @@ describe('syncProducts — manual (full)', () => {
   it('sem full vale o INTERV da agenda', async () => {
     await syncProducts('c1')
     expect(sentBody.INTERV).toBe(60)
+  })
+})
+
+describe('syncProducts — carga cortada no teto (plano 027)', () => {
+  beforeEach(() => companyWithInterv(0))
+
+  it('não grava nada quando a paginação para no teto', async () => {
+    cut.truncated = true
+    rawRows.push(row('P1', 10, ' '), row('P1', 11, 'SP'))
+
+    await expect(syncProducts('c1', 'syncProducts', { full: true })).rejects.toThrow(
+      'nada foi gravado'
+    )
+    expect(prismaMock.product.upsert).not.toHaveBeenCalled()
+    expect(prismaMock.product.findMany).not.toHaveBeenCalled()
   })
 })
 

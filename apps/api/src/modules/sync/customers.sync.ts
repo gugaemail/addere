@@ -66,7 +66,7 @@ export async function syncCustomers(companyId: string, operationLabel = 'syncCus
   const t0 = Date.now()
 
   try {
-    const { records, totalRecords, totalFetched } = await fetchPaginated<CustomerData>({
+    const { records, totalRecords, totalFetched, truncated } = await fetchPaginated<CustomerData>({
       companyId,
       url: company.apiCliente,
       creds,
@@ -98,6 +98,11 @@ export async function syncCustomers(companyId: string, operationLabel = 'syncCus
         }
       },
     })
+    if (truncated) {
+      throw unprocessable(
+        `A apiCliente passou de ${totalFetched} registros sem terminar — nada foi gravado.`
+      )
+    }
 
     // Deduplica por document: o Protheus retorna o mesmo CNPJ em múltiplas lojas
     // (A1_LOJA='01', '02'...). A constraint @@unique([companyId, document]) aceita apenas um
