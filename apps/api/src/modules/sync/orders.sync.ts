@@ -4,6 +4,7 @@ import { notFound, unprocessable, badGateway } from '../../lib/errors'
 import { logProtheusCall } from './protheus-logger'
 import { getCredentials, toStr } from './utils'
 import { buildOrderPayload } from './order-payload'
+import { ownerWhere } from '../orders/orders.service'
 
 const orderSyncInclude = {
   branch: true,
@@ -28,16 +29,27 @@ export async function previewOrderPayload(orderId: string, companyId: string) {
   return buildOrderPayload(order)
 }
 
-export async function syncOrderToProtheus(orderId: string, companyId: string) {
+/**
+ * `owners` é o recorte de leitura de quem pede (orderOwnerIds; `null` = a
+ * empresa inteira): o gerente envia os pedidos da equipe, o vendedor só os
+ * dele (plano 024). Pedido fora do recorte é 404.
+ */
+export async function syncOrderToProtheus(
+  orderId: string,
+  companyId: string,
+  owners: string[] | null
+) {
   // Atomic claim: garante que apenas uma requisição concorrente processa o pedido.
   // updateMany retorna count=0 se o pedido não estiver em PENDING, evitando race condition.
   const claimed = await prisma.order.updateMany({
-    where: { id: orderId, companyId, status: 'PENDING' },
+    where: { id: orderId, companyId, status: 'PENDING', ...ownerWhere(owners) },
     data: { status: 'SYNCED' },
   })
 
   if (claimed.count === 0) {
-    const exists = await prisma.order.findFirst({ where: { id: orderId, companyId } })
+    const exists = await prisma.order.findFirst({
+      where: { id: orderId, companyId, ...ownerWhere(owners) },
+    })
     throw exists
       ? unprocessable('Apenas pedidos com status PENDING podem ser sincronizados')
       : notFound('Pedido não encontrado')
@@ -111,10 +123,15 @@ export async function syncOrderToProtheus(orderId: string, companyId: string) {
   }
 }
 
-export async function consultOrderStatus(orderId: string, companyId: string) {
+/** `owners`: o mesmo recorte de leitura do envio (plano 024). */
+export async function consultOrderStatus(
+  orderId: string,
+  companyId: string,
+  owners: string[] | null
+) {
   const [order, company] = await Promise.all([
     prisma.order.findFirst({
-      where: { id: orderId, companyId },
+      where: { id: orderId, companyId, ...ownerWhere(owners) },
       include: { branch: true },
     }),
     prisma.company.findUniqueOrThrow({ where: { id: companyId } }),
