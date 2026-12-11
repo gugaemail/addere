@@ -37,6 +37,7 @@ export function documentPendingEmail(
   return {
     subject: `${SUBJECT_TITLE[doc.kind]} aguardando seu aceite`,
     ...renderEmail({
+      tag: 'Contrato',
       preheader: `Leia e aceite o ${label} da sua empresa no painel do Addere.`,
       heading: `${label} para o seu aceite`,
       paragraphs: [
@@ -78,6 +79,7 @@ export function documentAcceptedEmail(doc: AcceptedDocument): BillingEmail {
   return {
     subject: `${SUBJECT_TITLE[doc.kind]} aceito`,
     ...renderEmail({
+      tag: 'Contrato',
       preheader: `${doc.acceptedByName} aceitou o ${label} em ${when}.`,
       heading: `${label} aceito`,
       paragraphs: [
