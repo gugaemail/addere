@@ -2,8 +2,10 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@addere/db'
+import { saoPauloInstant, saoPauloYmd } from '@addere/types'
 import { authenticate, requireSuperAdmin } from '../../middleware/authenticate'
 import { requireCompany } from '../../middleware/require-company'
+import { getFullDashboardMetrics } from './pilot-metrics'
 
 // ─── Schemas ─────────────────────────────────────────────────────────────────
 
@@ -49,6 +51,24 @@ const createPilotSchema = z.object({
 const updatePilotStatusSchema = z.object({
   status: z.enum(['ACTIVE', 'COMPLETED', 'CANCELLED']),
 })
+
+const exportQuerySchema = z.object({
+  since: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'since deve ser AAAA-MM-DD')
+    .optional(),
+})
+
+const EXPORT_DEFAULT_DAYS = 30
+
+/**
+ * Célula do CSV: valor que começa com =, +, - ou @ ganha um ' na frente, para
+ * o Excel não executá-lo como fórmula (plano 040); depois, aspas dobradas.
+ */
+export function csvCell(value: string): string {
+  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value
+  return `"${safe.replace(/"/g, '""')}"`
+}
 
 // ─── Routes ──────────────────────────────────────────────────────────────────
 
@@ -168,6 +188,75 @@ export async function pilotRoutes(app: FastifyInstance) {
       })
       if (!pilot) return reply.status(404).send({ message: 'Piloto não encontrado' })
       return reply.send(pilot)
+    }
+  )
+
+  // Métricas do piloto (plano 040: saíram das rotas do painel)
+  app.get(
+    '/admin/pilots/:id/metrics',
+    {
+      preHandler: requireSuperAdmin,
+    },
+    async (request, reply) => {
+      const { id } = request.params as { id: string }
+      const pilot = await prisma.pilot.findUnique({ where: { id }, select: { id: true } })
+      if (!pilot) return reply.status(404).send({ message: 'Piloto não encontrado' })
+      const metrics = await getFullDashboardMetrics(id)
+      return reply.header('Cache-Control', 'private, max-age=60').send(metrics)
+    }
+  )
+
+  // Pedidos do piloto em CSV, desde `since` (AAAA-MM-DD, 0h de São Paulo;
+  // padrão: 30 dias atrás). Mesmas colunas e ordem da rota antiga do painel.
+  app.get(
+    '/admin/pilots/:id/export',
+    {
+      preHandler: requireSuperAdmin,
+    },
+    async (request, reply) => {
+      const { id } = request.params as { id: string }
+      const parsed = exportQuerySchema.safeParse(request.query)
+      if (!parsed.success) {
+        return reply.status(400).send({ message: 'Data inválida: use AAAA-MM-DD' })
+      }
+      const sinceYmd =
+        parsed.data.since ?? saoPauloYmd(new Date(Date.now() - EXPORT_DEFAULT_DAYS * 86_400_000))
+      let since: Date
+      try {
+        since = saoPauloInstant(sinceYmd)
+      } catch {
+        return reply.status(400).send({ message: 'Data inválida: use AAAA-MM-DD' })
+      }
+
+      const pilot = await prisma.pilot.findUnique({ where: { id }, select: { id: true } })
+      if (!pilot) return reply.status(404).send({ message: 'Piloto não encontrado' })
+
+      const events = await prisma.pilotEvent.findMany({
+        where: { pilotId: id, eventType: 'ORDER_COMPLETED', occurredAt: { gte: since } },
+        include: { rep: { select: { name: true } } },
+        orderBy: { occurredAt: 'asc' },
+      })
+
+      const rows: string[][] = [
+        ['data', 'representante', 'duracao_ms', 'valor_total', 'itens', 'foi_offline'],
+        ...events.map((e) => {
+          const m = (e.metadata ?? {}) as Record<string, unknown>
+          return [
+            e.occurredAt.toISOString(),
+            e.rep.name,
+            String(m.durationMs ?? ''),
+            String(m.totalValue ?? ''),
+            String(m.itemCount ?? ''),
+            m.wasOffline ? 'sim' : 'não',
+          ]
+        }),
+      ]
+      const csv = rows.map((r) => r.map(csvCell).join(',')).join('\n')
+
+      return reply
+        .header('Content-Type', 'text/csv; charset=utf-8')
+        .header('Content-Disposition', `attachment; filename="piloto-${id}-${sinceYmd}.csv"`)
+        .send(csv)
     }
   )
 
