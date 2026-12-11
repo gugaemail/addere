@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
-import { View, Text, FlatList, StyleSheet, Alert, ScrollView } from 'react-native'
+import { View, Text, FlatList, StyleSheet, Alert, ScrollView, Keyboard } from 'react-native'
 import { useRouter, Stack } from 'expo-router'
 import { ArrowLeft, ArrowRight, Minus, Plus, Search } from 'lucide-react-native'
 import { useFocusEffect } from '@react-navigation/native'
@@ -397,6 +397,9 @@ function Step3({
   }
 
   function handleConfirmWithValidation() {
+    // Fecha o teclado antes de validar (plano 021): o carrinho já tem o último
+    // valor digitado (o editor grava a cada mudança)
+    Keyboard.dismiss()
     const result = validate({ cart, transportadora, condPag, mennota, notes })
     setErrors(result.errors)
     if (!result.ok) return
