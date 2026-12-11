@@ -89,3 +89,15 @@ export function useCatalog(search?: string) {
     isTruncated: isListTruncated(full.data),
   }
 }
+
+/**
+ * Produtos ativos por código Protheus, até 100 por chamada (plano 036,
+ * GET /products?codes=): acha o que ficou fora dos 500 da lista completa.
+ */
+export async function fetchProductsByCodes(codes: string[]): Promise<Product[]> {
+  if (codes.length === 0) return []
+  const { data } = await api.get<Product[]>('/products', {
+    params: { codes: codes.slice(0, 100).join(',') },
+  })
+  return data
+}

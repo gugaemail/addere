@@ -229,7 +229,8 @@ export default function RotaScreen() {
 
   const openFicha = useCallback(
     (item: VisitPlanItemDto) => {
-      const id = customerIdByKey.get(`${item.customerCode}|${item.loja}`)
+      // Id do item do plano (plano 036); plano em cache sem ele cai na lista
+      const id = item.customerId ?? customerIdByKey.get(`${item.customerCode}|${item.loja}`)
       // withAnchor: a aba Clientes ainda pode não estar montada — sem isso a
       // pilha nasce na ficha, sem lista embaixo e sem Voltar (decisão 5)
       if (id) router.push({ pathname: '/clientes/[id]', params: { id } }, { withAnchor: true })

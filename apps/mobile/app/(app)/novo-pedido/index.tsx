@@ -5,13 +5,13 @@ import { ArrowLeft, ArrowRight, Minus, Plus, Search } from 'lucide-react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import { useLocalSearchParams } from 'expo-router'
 import { useSyncStore } from '../../../src/store/syncStore'
-import { useClientes } from '../../../src/hooks/useClientes'
-import { useCatalog } from '../../../src/hooks/useCatalog'
+import { useCliente, useClientes } from '../../../src/hooks/useClientes'
+import { fetchProductsByCodes, useCatalog } from '../../../src/hooks/useCatalog'
 import { useBranches } from '../../../src/hooks/useBranches'
 import { usePlan } from '../../../src/hooks/useIntel'
 import { useDebouncedValue } from '../../../src/hooks/useDebounce'
 import { logsImplicitVisit, submitOrder, startOrderSession } from '../../../src/utils/createOrder'
-import { cartFromMix, parseMixParam } from '../../../src/utils/orderPrefill'
+import { cartFromMix, mergeProducts, parseMixParam } from '../../../src/utils/orderPrefill'
 import { searchNotice } from '../../../src/utils/localSearch'
 import { generateUuid } from '../../../src/utils/uuid'
 import { useTransportadoras } from '../../../src/hooks/useTransportadoras'
@@ -613,6 +613,19 @@ export default function NovoPedidoScreen() {
     mix?: string
   }>()
   const cameFromVisit = !!visitParams.visitClientId
+  const networkAvailable = useSyncStore((s) => s.networkAvailable)
+  // Cliente da visita fora dos 500 da lista salva (plano 036): busca o
+  // detalhe, na mesma chave do useCliente. Só quando a lista já carregou e
+  // não tem o cliente — com ele na lista, nenhuma requisição a mais.
+  const needCustomerDetail =
+    cameFromVisit &&
+    !!visitParams.customerId &&
+    !!allCustomers &&
+    !allCustomers.some((c) => c.id === visitParams.customerId)
+  const customerDetail = useCliente(needCustomerDetail ? (visitParams.customerId ?? '') : '')
+  // Produtos do mix buscados por código (fora dos 500 da lista): entram na
+  // reprecificação por UF junto com o catálogo
+  const [extraProducts, setExtraProducts] = useState<Product[]>([])
 
   useFocusEffect(
     useCallback(() => {
@@ -646,8 +659,32 @@ export default function NovoPedidoScreen() {
 
     // Espera o que a navegação pediu: sem o cliente não há pedido, e preencher
     // antes do catálogo deixaria o carrinho vazio sem o vendedor entender.
-    const target = allCustomers?.find((c) => c.id === visitParams.customerId)
-    if (!target || !allBranches) return
+    if (!allCustomers) return
+    const target = allCustomers.find((c) => c.id === visitParams.customerId) ?? customerDetail.data
+    if (!target) {
+      // Fora da lista salva e sem como buscar: avisa em vez de deixar o
+      // formulário em branco sem explicação
+      if (!networkAvailable || customerDetail.isError) {
+        prefilledKeyRef.current = key
+        const answered = !!(customerDetail.error as { response?: unknown } | null)?.response
+        const back = [{ text: 'OK', onPress: () => router.back() }]
+        if (networkAvailable && answered) {
+          Alert.alert(
+            'Não foi possível abrir o cliente',
+            getApiErrorMessage(customerDetail.error),
+            back
+          )
+        } else {
+          Alert.alert(
+            'Cliente fora do que está salvo no aparelho',
+            'Conecte-se para abrir o pedido deste cliente.',
+            back
+          )
+        }
+      }
+      return
+    }
+    if (!allBranches) return
     const codes = parseMixParam(visitParams.mix)
     if (codes.length > 0 && !allProducts) return
 
@@ -676,18 +713,40 @@ export default function NovoPedidoScreen() {
     setBranch(onlyBranch)
     setStep(onlyBranch ? 2 : 1)
 
-    if (missing.length > 0) {
+    if (missing.length === 0) return
+    const alertMissing = (codesLeft: string[]) =>
       Alert.alert(
         'Parte do mix não entrou',
-        `Sem no catálogo do app: ${missing.join(', ')}. Os demais já estão no carrinho.`
+        `Sem no catálogo do app: ${codesLeft.join(', ')}. Os demais já estão no carrinho.`
       )
+    if (!networkAvailable) {
+      alertMissing(missing)
+      return
     }
+    // Código fora dos 500 da lista salva (plano 036): busca no servidor e
+    // junta ao carrinho; o alerta fica só para o que faltar depois disso
+    fetchProductsByCodes(missing)
+      .then((fetched) => {
+        if (prefilledKeyRef.current !== key) return
+        const merged = mergeProducts(allProducts ?? [], fetched)
+        const { cart: found, missing: stillMissing } = cartFromMix(missing, merged, target.uf)
+        if (fetched.length > 0) setExtraProducts((prev) => mergeProducts(prev, fetched))
+        if (found.length > 0) setCart((prev) => [...prev, ...found])
+        if (stillMissing.length > 0) alertMissing(stillMissing)
+      })
+      .catch(() => {
+        if (prefilledKeyRef.current === key) alertMissing(missing)
+      })
   }, [
     cameFromVisit,
     visitParams.customerId,
     visitParams.visitClientId,
     visitParams.mix,
     allCustomers,
+    customerDetail.data,
+    customerDetail.isError,
+    customerDetail.error,
+    networkAvailable,
     allBranches,
     allProducts,
     router,
@@ -701,8 +760,10 @@ export default function NovoPedidoScreen() {
     const fromUf = pricedUfRef.current
     pricedUfRef.current = customer.uf
     if (fromUf === undefined || fromUf === customer.uf) return
-    setCart((prev) => repriceCart(prev, allProducts ?? [], fromUf, customer.uf))
-  }, [customer, allProducts])
+    setCart((prev) =>
+      repriceCart(prev, mergeProducts(allProducts ?? [], extraProducts), fromUf, customer.uf)
+    )
+  }, [customer, allProducts, extraProducts])
 
   // Auto-preenche transportadora e condPag a partir dos padrões do cliente
   useEffect(() => {

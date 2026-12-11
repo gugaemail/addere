@@ -116,7 +116,8 @@ export default function ClientesScreen() {
           renderItem={({ item }) => (
             <Card
               onPress={() => {
-                const id = idByKey.get(`${item.customerCode}|${item.loja}`)
+                // Id do sinal (plano 036); resposta em cache sem ele cai na lista
+                const id = item.customerId ?? idByKey.get(`${item.customerCode}|${item.loja}`)
                 if (id) router.push(`/(app)/clientes/${id}`)
               }}
               style={s.card}
