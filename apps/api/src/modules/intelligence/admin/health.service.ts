@@ -2,7 +2,7 @@
 import { prisma } from '@addere/db'
 import type { Company } from '@prisma/client'
 import type { GeoPrecision, HealthReport, IntelJob, IntelJobRunStatus, IntelligenceConfig } from '@addere/types'
-import { saoPauloInstant, zonedParts } from '@addere/types'
+import { saoPauloInstant, saoPauloMonthStart, zonedParts } from '@addere/types'
 import { mergeIntelligenceConfig } from './config.routes'
 import { summarizeAgentCalls } from '../agent/call-stats'
 
@@ -94,6 +94,15 @@ export function computeHealthyPct(components: number[]): number {
   if (components.length === 0) return 100
   const mean = components.reduce((a, b) => a + b, 0) / components.length
   return Math.round(mean)
+}
+
+/**
+ * Início do "uso de IA no mês": 0h de São Paulo do dia 1, como na Gestão e no
+ * orçamento (limits.ts). Em UTC, o mês começava às 21h do último dia do mês
+ * anterior (plano 037).
+ */
+export function llmMonthStart(now: Date): Date {
+  return saoPauloMonthStart(now)
 }
 
 /** Próximo noturno em São Paulo (deslocamento pelo Intl, plano 037). */
@@ -197,7 +206,7 @@ export async function buildHealthReport(
   // ─── Uso de LLM no mês (custo) e gerações do agente (plano 012) ───
   // Do registro de chamadas, não do cache: o PURGE apaga o cache quando ele
   // expira (4 h), e o "mês" mostrava cerca de um dia. Chamada = ida ao modelo.
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+  const monthStart = llmMonthStart(now)
   const [llm, agentCalls] = await Promise.all([
     prisma.intelLlmCall.aggregate({
       where: { companyId, createdAt: { gte: monthStart } },

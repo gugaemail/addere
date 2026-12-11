@@ -20,6 +20,17 @@ export function saoPauloYmd(now: Date = new Date()): string {
   }
 }
 
+/**
+ * O instante ISO gravado cai no mesmo dia civil de São Paulo que `now`? É a
+ * comparação do 👍/👎 do plano: em UTC, quem avaliava depois das 21h ficava
+ * sem poder avaliar o plano do dia seguinte (plano 037).
+ */
+export function sameSaoPauloDay(iso: string, now: Date = new Date()): boolean {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return false
+  return saoPauloYmd(at) === saoPauloYmd(now)
+}
+
 const toUtc = (ymd: string): Date => new Date(`${ymd}T00:00:00Z`)
 
 export function addDays(ymd: string, days: number): string {

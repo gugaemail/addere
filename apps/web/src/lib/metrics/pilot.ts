@@ -1,5 +1,6 @@
 import { prisma } from '@addere/db'
 import type { PilotDashboardMetrics, Pilot } from '@addere/types'
+import { addDaysToYmd, saoPauloDayStart, saoPauloYmd } from '@addere/types'
 
 // Estatísticas derivadas dos eventos ORDER_COMPLETED. Uma única query cobre
 // duração média, taxa de pedidos offline e total — antes eram três queries
@@ -60,6 +61,31 @@ export async function avgQueueDuration(pilotId: string, since: Date): Promise<nu
     : null
 }
 
+/**
+ * Pedidos por dia de São Paulo: `days` dias a partir do dia (em São Paulo) de
+ * `start`. Antes a chave era o dia UTC: o pedido das 21h às 23h59 contava no
+ * dia seguinte (plano 037). Os dias são somados em AAAA-MM-DD, sem passar pelo
+ * fuso do servidor.
+ */
+export function dailyOrderSeries(
+  events: { occurredAt: Date; metadata: unknown }[],
+  start: Date,
+  days: number
+): PilotDashboardMetrics['dailyOrders'] {
+  const dailyMap: Record<string, { total: number; offline: number }> = {}
+  for (const e of events) {
+    const key = saoPauloYmd(e.occurredAt)
+    if (!dailyMap[key]) dailyMap[key] = { total: 0, offline: 0 }
+    dailyMap[key].total++
+    if ((e.metadata as Record<string, unknown>)?.wasOffline === true) dailyMap[key].offline++
+  }
+  const first = saoPauloYmd(start)
+  return Array.from({ length: days }, (_, i) => {
+    const key = addDaysToYmd(first, i)
+    return { date: key, ...(dailyMap[key] ?? { total: 0, offline: 0 }) }
+  })
+}
+
 function deltaPercent(current: number | null, previous: number | null): number | null {
   if (current === null || previous === null || previous === 0) return null
   return Math.round(((current - previous) / previous) * 100)
@@ -108,19 +134,7 @@ export async function getFullDashboardMetrics(pilotId: string): Promise<PilotDas
     select: { occurredAt: true, metadata: true },
   })
 
-  const dailyMap: Record<string, { total: number; offline: number }> = {}
-  for (const e of dailyEvents) {
-    const key = e.occurredAt.toISOString().slice(0, 10)
-    if (!dailyMap[key]) dailyMap[key] = { total: 0, offline: 0 }
-    dailyMap[key].total++
-    if ((e.metadata as Record<string, unknown>)?.wasOffline === true) dailyMap[key].offline++
-  }
-  const dailyOrders = Array.from({ length: 14 }, (_, i) => {
-    const d = new Date(prevWeekStart)
-    d.setDate(prevWeekStart.getDate() + i)
-    const key = d.toISOString().slice(0, 10)
-    return { date: key, ...(dailyMap[key] ?? { total: 0, offline: 0 }) }
-  })
+  const dailyOrders = dailyOrderSeries(dailyEvents, prevWeekStart, 14)
 
   // Atividade por rep
   const reps = await prisma.user.findMany({
@@ -132,8 +146,8 @@ export async function getFullDashboardMetrics(pilotId: string): Promise<PilotDas
     select: { id: true, name: true },
   })
 
-  const todayStart = new Date()
-  todayStart.setHours(0, 0, 0, 0)
+  // 0h de São Paulo: a meia-noite do servidor (UTC na Vercel) era 21h da véspera
+  const todayStart = saoPauloDayStart(new Date())
 
   const repActivity = await Promise.all(
     reps.map(async (rep) => {
