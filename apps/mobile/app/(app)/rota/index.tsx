@@ -24,6 +24,7 @@ import {
 } from 'lucide-react-native'
 import type { VisitPlanItemDto } from '@addere/types'
 import { useAuthStore } from '../../../src/store/auth.store'
+import { useShallow } from 'zustand/react/shallow'
 import { selectOwnQueue, useSyncStore } from '../../../src/store/syncStore'
 import { useClientes } from '../../../src/hooks/useClientes'
 import { makePlanOp, prefetchBriefings, usePlan, usePlanPatch, useVisitMutation } from '../../../src/hooks/useIntel'
@@ -85,7 +86,12 @@ export default function RotaScreen() {
   )
   // Pino cheio = visita registrada NESTE aparelho (fila de sync, E13b);
   // "remote" quando o atendimento foi só à distância (plano 011)
-  const visitMarks = useSyncStore((state) => visitMarksByItem(selectOwnQueue(state)))
+  // Só os itens de visita, comparados um a um (plano 030): o Map novo a cada
+  // set da fila recriava o renderCard e re-renderizava a lista arrastável
+  const visitItems = useSyncStore(
+    useShallow((state) => selectOwnQueue(state).filter((i) => i.type === 'visit'))
+  )
+  const visitMarks = useMemo(() => visitMarksByItem(visitItems), [visitItems])
   const visitedItemIds = useMemo(() => new Set(visitMarks.keys()), [visitMarks])
 
   useEffect(() => {

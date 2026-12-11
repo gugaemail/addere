@@ -234,6 +234,8 @@ export async function processSyncQueue(): Promise<void> {
   } finally {
     useSyncStore.getState().setIsSyncing(false)
     useSyncStore.getState().setLastSyncAt(new Date().toISOString())
+    // Enviados há mais de 7 dias saem da fila (plano 030)
+    useSyncStore.getState().pruneSynced()
   }
 }
 
