@@ -14,6 +14,7 @@ import {
   fetchMetaVendedor,
 } from './sync.service'
 import { protheusPost } from './protheus.client'
+import { PROTHEUS_BRANCH_QUERY } from './protheus-branch'
 import { getCredentials } from './utils'
 import { decryptCredential } from '../../lib/protheus-crypto'
 import { assertSafeUrl } from '../../lib/url-validator'
@@ -199,9 +200,7 @@ export default async function syncRoutes(app: FastifyInstance) {
 
       const company = await prisma.company.findUnique({
         where: { id: parsed.data.companyId },
-        ...(opts.includeBranches
-          ? { include: { branches: { where: { active: true }, take: 1 } } }
-          : {}),
+        ...(opts.includeBranches ? { include: { branches: PROTHEUS_BRANCH_QUERY } } : {}),
       })
       if (!company) return reply.status(404).send({ message: 'Empresa não encontrada' })
 

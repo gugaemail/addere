@@ -37,6 +37,7 @@ vi.mock('../utils', async (importOriginal) => ({
 
 import { prismaMock, resetPrismaMock } from '../../../test-utils/prisma-mock'
 import { parsePriceList, syncProducts } from '../products.sync'
+import { PROTHEUS_BRANCH_QUERY } from '../protheus-branch'
 
 function companyWithInterv(interv: number) {
   prismaMock.company.findUniqueOrThrow.mockResolvedValue({
@@ -233,6 +234,33 @@ describe('syncProducts — manual (full)', () => {
   it('sem full vale o INTERV da agenda', async () => {
     await syncProducts('c1')
     expect(sentBody.INTERV).toBe(60)
+  })
+})
+
+describe('syncProducts — filial do Protheus (plano 029)', () => {
+  it('usa a regra única: a filial ativa com código mais antiga', async () => {
+    companyWithInterv(0)
+    await syncProducts('c1', 'syncProducts', { full: true })
+
+    expect(prismaMock.company.findUniqueOrThrow).toHaveBeenCalledWith({
+      where: { id: 'c1' },
+      include: { branches: PROTHEUS_BRANCH_QUERY },
+    })
+    expect(sentBody).toMatchObject({ B2_FILIAL: '01', DA1_FILIAL: '01' })
+  })
+
+  it('sem filial ativa com código, recusa com o aviso do painel', async () => {
+    prismaMock.company.findUniqueOrThrow.mockResolvedValue({
+      id: 'c1',
+      apiPord: 'https://erp.example.com/produtos',
+      branches: [],
+      syncSchedule: null,
+    })
+
+    await expect(syncProducts('c1', 'syncProducts', { full: true })).rejects.toThrow(
+      'filial ativa com código'
+    )
+    expect(prismaMock.product.upsert).not.toHaveBeenCalled()
   })
 })
 

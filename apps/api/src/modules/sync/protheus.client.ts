@@ -6,6 +6,7 @@ import * as http from 'http'
 import * as https from 'https'
 import { prisma } from '@addere/db'
 import { assertSafeUrl } from '../../lib/url-validator'
+import { PROTHEUS_BRANCH_QUERY } from './protheus-branch'
 
 interface TokenCache {
   token: string
@@ -244,12 +245,7 @@ async function resolveTenantId(
     where: { id: companyId },
     select: {
       idProtheus: true,
-      branches: {
-        where: { active: true, idProtheus: { not: null } },
-        orderBy: { createdAt: 'asc' },
-        take: 1,
-        select: { idProtheus: true },
-      },
+      branches: { ...PROTHEUS_BRANCH_QUERY, select: { idProtheus: true } },
     },
   })
   const value = buildTenantId(company?.idProtheus, company?.branches[0]?.idProtheus)

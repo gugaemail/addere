@@ -5,6 +5,7 @@ import { DEFAULT_SYNC_SCHEDULE } from '@addere/types'
 import { unprocessable } from '../../lib/errors'
 import { logProtheusCall } from './protheus-logger'
 import { fetchPaginated } from './paginated-fetch'
+import { PROTHEUS_BRANCH_QUERY } from './protheus-branch'
 import { upsertChunked } from './upsert-chunked'
 import { getCredentials, parseJsonField, toStr, toNum } from './utils'
 
@@ -161,14 +162,15 @@ export async function syncProducts(
 ) {
   const company = await prisma.company.findUniqueOrThrow({
     where: { id: companyId },
-    include: { branches: { where: { active: true }, take: 1 } },
+    include: { branches: PROTHEUS_BRANCH_QUERY },
   })
 
   if (!company.apiPord) throw unprocessable('URL apiPord não configurada')
 
   const branch = company.branches[0]
-  if (!branch) throw unprocessable('Nenhuma filial ativa encontrada para a empresa')
-  if (!branch.idProtheus) throw unprocessable('Filial sem código Protheus configurado')
+  if (!branch?.idProtheus) {
+    throw unprocessable('Nenhuma filial ativa com código Protheus (aba Filiais)')
+  }
 
   const filial = branch.idProtheus
   const creds = getCredentials(company)
