@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 vi.mock('@addere/db', async () => (await import('../../../../test-utils/prisma-mock')).mockDb())
 
+import { Prisma } from '@prisma/client'
 import { prismaMock, resetPrismaMock } from '../../../../test-utils/prisma-mock'
 import { runEngine } from '../engine.service'
 
@@ -49,8 +50,18 @@ function baseMocks() {
     }))
   )
   prismaMock.user.findMany.mockResolvedValue([{ idVendProt: 'V1', visitsPerDay: 5 }])
-  prismaMock.goalSnapshot.findFirst.mockResolvedValue({ goalAmount: 10_000, soldAmount: 4_000 })
+  // Plano 038: metas e planos vêm numa leitura em lote, não por vendedor
+  prismaMock.goalSnapshot.findMany.mockResolvedValue([
+    { vendorCode: 'V1', goalAmount: 10_000, soldAmount: 4_000 },
+  ])
   prismaMock.visitPlan.create.mockResolvedValue({ id: 'plan-1' })
+}
+
+/** Planos já gravados, por tipo — o motor lê o dia e a semana com findMany */
+function existingPlans(byKind: { DAY?: object[]; WEEK?: object[] }) {
+  prismaMock.visitPlan.findMany.mockImplementation(
+    async (args: { where: { kind: 'DAY' | 'WEEK' } }) => byKind[args.where.kind] ?? []
+  )
 }
 
 describe('runEngine (E5)', () => {
@@ -110,7 +121,7 @@ describe('runEngine (E5)', () => {
   })
 
   it('não sobrescreve plano EDITED do dia', async () => {
-    prismaMock.visitPlan.findUnique.mockResolvedValue({ id: 'plan-x', status: 'EDITED' })
+    existingPlans({ DAY: [{ id: 'plan-x', vendorCode: 'V1', status: 'EDITED' }] })
     const summary = await runEngine(COMPANY, 'run-2')
     expect(summary.plansSkipped).toBe(1)
     expect(summary.plansCreated).toBe(0)
@@ -119,9 +130,12 @@ describe('runEngine (E5)', () => {
   })
 
   it('plano GENERATED existente é substituído (delete + create)', async () => {
-    prismaMock.visitPlan.findUnique.mockResolvedValue({ id: 'plan-old', status: 'GENERATED' })
+    existingPlans({ DAY: [{ id: 'plan-old', vendorCode: 'V1', status: 'GENERATED' }] })
     const summary = await runEngine(COMPANY, 'run-3')
-    expect(prismaMock.visitPlan.delete).toHaveBeenCalledWith({ where: { id: 'plan-old' } })
+    // Plano 038: só apaga se ainda for GENERATED, na mesma transação do create
+    expect(prismaMock.visitPlan.delete).toHaveBeenCalledWith({
+      where: { id: 'plan-old', status: 'GENERATED' },
+    })
     expect(summary.plansCreated).toBe(1)
   })
 
@@ -172,13 +186,30 @@ describe('runEngine — fase 2 (E16/E18)', () => {
   })
 
   it('plano da semana EDITED pelo vendedor não é sobrescrito', async () => {
-    prismaMock.visitPlan.findUnique.mockImplementation(async (args: { where: { companyId_vendorCode_date_kind: { kind: string } } }) =>
-      args.where.companyId_vendorCode_date_kind.kind === 'WEEK'
-        ? { id: 'week-x', status: 'EDITED', items: [] }
-        : null
-    )
+    existingPlans({ WEEK: [{ id: 'week-x', vendorCode: 'V1', status: 'EDITED', items: [] }] })
     const summary = await runEngine(COMPANY, 'run-week-edited')
     expect(summary.weekPlansSkipped).toBe(1)
     expect(summary.plansCreated).toBe(1)
+  })
+
+  // Plano 038: o vendedor editou entre a leitura em lote e a gravação — a
+  // transação volta inteira e o plano dele fica
+  it('a troca do plano do dia bate no único (P2002): conta como preservado e o motor segue', async () => {
+    const unique = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+      code: 'P2002',
+      clientVersion: 'test',
+    })
+    prismaMock.$transaction.mockRejectedValueOnce(unique)
+
+    const summary = await runEngine(COMPANY, 'run-race')
+
+    expect(summary).toMatchObject({ plansCreated: 0, plansSkipped: 1, weekPlansCreated: 1 })
+    // Os sinais continuam sendo gravados
+    expect(prismaMock.customerSignal.createMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('erro que não é de corrida sobe', async () => {
+    prismaMock.$transaction.mockRejectedValueOnce(new Error('conexão caiu'))
+    await expect(runEngine(COMPANY, 'run-db-down')).rejects.toThrow('conexão caiu')
   })
 })
