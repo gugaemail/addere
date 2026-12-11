@@ -431,7 +431,26 @@ async function section029(company: CompanyRow): Promise<Report> {
         `${i + 1}. código "${b.idProtheus}"  criada em ${day(b.createdAt)}  (${short(b.id)})`
     ),
   ]
+  // A regra única do plano 029: a filial ativa com código mais antiga, a mesma
+  // do cabeçalho tenantId automático
+  const chosen = coded[0]?.idProtheus?.trim() ?? null
+  lines.push(`filial que o sync de produtos vai usar: ${chosen ?? 'nenhuma (o sync falha)'}`)
+  // O tenantId é o par "empresa,filial" de códigos — não é segredo
+  const tenantId = jsonObject(company.syncConfig).tenantId
+  let tenantBranch: string | null = null
+  if (typeof tenantId === 'string') {
+    lines.push(`tenantId próprio: "${tenantId}"`)
+    if (tenantId.includes(',')) {
+      tenantBranch = tenantId.slice(tenantId.indexOf(',') + 1).replace(/\s+/g, '')
+      lines.push(`filial do tenantId: ${tenantBranch}`)
+    }
+  }
   const problems: string[] = []
+  if (tenantBranch !== null && tenantBranch !== chosen) {
+    problems.push(
+      `o tenantId próprio aponta a filial ${tenantBranch}, e o sync vai usar ${chosen ?? 'nenhuma'}: PARADA do plano 029`
+    )
+  }
   if (coded.length > 1) {
     problems.push(
       'mais de uma filial ativa com código: confirmar com o cliente que a primeira da lista é a de estoque e preço'
