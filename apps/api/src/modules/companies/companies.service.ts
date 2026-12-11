@@ -14,11 +14,19 @@ const MAX_PAGE_SIZE = 500
 
 // ─── Companies ────────────────────────────────────────────────────────────────
 
+// Só os campos de CompanyListItem: a linha inteira levava usrProtheus e
+// passProtheus (criptografada) ao painel — o detalhe já mascarava (plano 032)
 export async function listCompanies() {
   return prisma.company.findMany({
     orderBy: { name: 'asc' },
     take: 200,
-    include: {
+    select: {
+      id: true,
+      name: true,
+      cnpj: true,
+      idProtheus: true,
+      active: true,
+      createdAt: true,
       _count: { select: { users: true, branches: true, orders: true } },
     },
   })
