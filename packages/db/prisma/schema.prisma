@@ -1,5 +1,5 @@
 // Prisma schema — Addere ERP Mobile
-// Banco: PostgreSQL | ORM: Prisma 5
+// Banco: PostgreSQL | ORM: Prisma 6
 
 generator client {
   provider = "prisma-client-js"
