@@ -19,13 +19,45 @@ export function getSyncDelay(attempts: number): number {
 
 const TRANSIENT_4XX = new Set([401, 408, 429])
 
+const statusOf = (err: unknown) =>
+  (err as { response?: { status?: unknown } } | null)?.response?.status
+
 export function isPermanentRejection(err: unknown): boolean {
   // 403 COMPANY_BLOCKED (plano 017): a empresa está suspensa, o item não tem
   // nada de errado — ele espera na fila até o acesso voltar
   if (isCompanyBlockedError(err)) return false
-  const status = (err as { response?: { status?: unknown } } | null)?.response?.status
+  const status = statusOf(err)
   return typeof status === 'number' && status >= 400 && status < 500 && !TRANSIENT_4XX.has(status)
 }
+
+const clientIdOf = (item: SyncQueueItem) =>
+  (item.payload as { clientId?: unknown } | null)?.clientId
+
+const isExhausted = (item: SyncQueueItem) =>
+  item.status === 'error' && item.attempts >= item.maxAttempts
+
+/**
+ * O resultado da visita (PATCH) só sai depois da própria visita (plano 030):
+ * se ele chegasse antes, o servidor responderia 404 e o que o vendedor
+ * registrou se perderia. Bloqueia enquanto a visita do mesmo clientId ainda
+ * vai ser tentada; visita esgotada não bloqueia, para o resultado não ficar
+ * preso na fila para sempre.
+ */
+export function blockedByPendingVisit(item: SyncQueueItem, queue: SyncQueueItem[]): boolean {
+  if (item.type !== 'visitResult') return false
+  const clientId = clientIdOf(item)
+  if (typeof clientId !== 'string') return false
+  return queue.some(
+    (other) =>
+      other.type === 'visit' &&
+      other.status !== 'synced' &&
+      !isExhausted(other) &&
+      clientIdOf(other) === clientId
+  )
+}
+
+const MERGED_VISIT_MESSAGE =
+  'Visita registrada em dobro no mesmo dia; o resultado ficou na primeira'
 
 /** O item voltou para a fila porque a empresa está suspensa: os próximos dariam o mesmo 403 */
 type ItemOutcome = 'company-blocked' | undefined
@@ -75,8 +107,26 @@ async function processItem(item: SyncQueueItem): Promise<ItemOutcome> {
     // presa em "1 a enviar". 401/408/429 são transitórios (token, timeout,
     // rate limit) e continuam no retry. O cache que o handler invalidaria
     // pode estar defasado (ex.: plano regenerado no servidor) — refaz agora.
-    if (isPermanentRejection(err)) {
-      markFailedPermanently(item.id, msg)
+    let permanent = isPermanentRejection(err)
+    let permanentMsg = msg
+    // 404 no resultado da visita (plano 030): se a visita ainda não chegou ao
+    // servidor, é espera (retry com backoff), não recusa. Com a visita já
+    // enviada, o servidor fundiu as duas do mesmo dia e o PATCH não acha esta.
+    if (permanent && item.type === 'visitResult' && statusOf(err) === 404) {
+      const visitSynced = useSyncStore
+        .getState()
+        .queue.some(
+          (other) =>
+            other.type === 'visit' &&
+            other.status === 'synced' &&
+            clientIdOf(other) === clientIdOf(item)
+        )
+      if (visitSynced) permanentMsg = MERGED_VISIT_MESSAGE
+      else permanent = false
+    }
+
+    if (permanent) {
+      markFailedPermanently(item.id, permanentMsg)
       for (const key of handler.invalidates) {
         queryClient.invalidateQueries({ queryKey: key })
       }
@@ -86,7 +136,7 @@ async function processItem(item: SyncQueueItem): Promise<ItemOutcome> {
         extra: {
           itemId: item.id,
           type: item.type,
-          ...(handler.reportPayload ? { lastError: msg } : {}),
+          ...(handler.reportPayload ? { lastError: permanentMsg } : {}),
           createdAt: item.createdAt,
         },
         tags: { module: 'sync_engine' },
@@ -142,6 +192,9 @@ export async function processSyncQueue(): Promise<void> {
 
   try {
     for (const item of items) {
+      // Resultado de visita que ainda não chegou ao servidor: fica para o
+      // próximo flush, sem mudar de status nem gastar tentativa
+      if (blockedByPendingVisit(item, useSyncStore.getState().queue)) continue
       const delay = getSyncDelay(item.attempts)
       if (delay > 0) await sleep(delay)
       // Empresa suspensa: os outros itens dariam o mesmo 403 — para aqui

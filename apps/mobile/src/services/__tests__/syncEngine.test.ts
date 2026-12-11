@@ -1,16 +1,18 @@
 import {
+  blockedByPendingVisit,
   getSyncDelay,
   isPermanentRejection,
   processSyncQueue,
   startSyncListener,
 } from '../syncEngine'
 import { useSyncStore } from '../../store/syncStore'
+import type { SyncQueueItem } from '../../types/sync'
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 )
 jest.mock('../../lib/api', () => ({
-  api: { post: jest.fn() },
+  api: { post: jest.fn(), patch: jest.fn() },
 }))
 jest.mock('../../lib/query-client', () => ({
   queryClient: { invalidateQueries: jest.fn() },
@@ -33,6 +35,7 @@ import { AppState } from 'react-native'
 import { api } from '../../lib/api'
 
 const mockPost = api.post as jest.Mock
+const mockPatch = api.patch as jest.Mock
 
 const validPayload = { customerId: 'c1', branchId: 'b1', items: [{ productId: 'p1', quantity: 1 }] }
 
@@ -49,6 +52,7 @@ function resetStore(overrides = {}) {
 beforeEach(() => {
   resetStore()
   mockPost.mockReset()
+  mockPatch.mockReset()
   jest.useFakeTimers()
 })
 
@@ -357,5 +361,102 @@ describe('empresa suspensa (COMPANY_BLOCKED)', () => {
     mockPost.mockResolvedValueOnce({ data: { id: 'order-1' } })
     await processSyncQueue()
     expect(useSyncStore.getState().queue.find((q) => q.id === id)?.status).toBe('synced')
+  })
+})
+
+// Plano 030: o resultado da visita (PATCH) espera a visita chegar ao servidor
+describe('resultado da visita espera a visita', () => {
+  const visitPayload = {
+    clientId: 'v1',
+    customerCode: '000123',
+    loja: '01',
+    arrivedAt: '2026-12-11T12:00:00.000Z',
+  }
+  const resultPayload = { clientId: 'v1', result: 'NO_ORDER' }
+
+  function queueItem(overrides: Partial<SyncQueueItem>): SyncQueueItem {
+    return {
+      id: 'x',
+      type: 'visit',
+      payload: visitPayload,
+      status: 'pending',
+      attempts: 0,
+      maxAttempts: 5,
+      lastError: null,
+      createdAt: '2026-12-11T12:00:00.000Z',
+      syncedAt: null,
+      ...overrides,
+    }
+  }
+
+  it('blockedByPendingVisit: visita pendente bloqueia; enviada ou ausente, não', () => {
+    const result = queueItem({ id: 'r', type: 'visitResult', payload: resultPayload })
+    expect(blockedByPendingVisit(result, [queueItem({ id: 'v' }), result])).toBe(true)
+    expect(blockedByPendingVisit(result, [queueItem({ id: 'v', status: 'synced' }), result])).toBe(
+      false
+    )
+    expect(blockedByPendingVisit(result, [result])).toBe(false)
+    // Outro tipo nunca é bloqueado
+    expect(blockedByPendingVisit(queueItem({ id: 'v' }), [queueItem({ id: 'v' })])).toBe(false)
+  })
+
+  it('visita que falha por rede segura o PATCH do resultado no mesmo flush', async () => {
+    mockPost.mockRejectedValueOnce(new Error('network error'))
+    useSyncStore.getState().enqueue('visit', visitPayload)
+    const resultId = useSyncStore.getState().enqueue('visitResult', resultPayload)
+
+    await processSyncQueue()
+
+    expect(mockPost).toHaveBeenCalledTimes(1)
+    expect(mockPatch).not.toHaveBeenCalled()
+    expect(useSyncStore.getState().queue.find((i) => i.id === resultId)).toMatchObject({
+      status: 'pending',
+      attempts: 0,
+    })
+  })
+
+  it('404 no resultado com a visita ainda não enviada (fora da fila) é espera, não recusa', async () => {
+    mockPatch.mockRejectedValueOnce({
+      response: { status: 404, data: { message: 'Visita não encontrada' } },
+    })
+    const resultId = useSyncStore.getState().enqueue('visitResult', resultPayload)
+
+    await processSyncQueue()
+
+    expect(useSyncStore.getState().queue.find((i) => i.id === resultId)).toMatchObject({
+      status: 'error',
+      attempts: 1,
+    })
+  })
+
+  it('404 no resultado com a visita esgotada na fila também é espera', async () => {
+    const visitId = useSyncStore.getState().enqueue('visit', visitPayload)
+    useSyncStore.getState().markFailedPermanently(visitId, 'recusada')
+    mockPatch.mockRejectedValueOnce({ response: { status: 404, data: {} } })
+    const resultId = useSyncStore.getState().enqueue('visitResult', resultPayload)
+
+    await processSyncQueue()
+
+    expect(mockPatch).toHaveBeenCalledTimes(1)
+    expect(useSyncStore.getState().queue.find((i) => i.id === resultId)).toMatchObject({
+      status: 'error',
+      attempts: 1,
+    })
+  })
+
+  it('404 com a visita já enviada: o servidor fundiu as duas — recusa com o motivo', async () => {
+    const visitId = useSyncStore.getState().enqueue('visit', visitPayload)
+    useSyncStore.getState().markSynced(visitId)
+    mockPatch.mockRejectedValueOnce({ response: { status: 404, data: {} } })
+    const resultId = useSyncStore.getState().enqueue('visitResult', resultPayload)
+
+    await processSyncQueue()
+
+    const item = useSyncStore.getState().queue.find((i) => i.id === resultId)
+    expect(item?.status).toBe('error')
+    expect(item?.attempts).toBe(item?.maxAttempts)
+    expect(item?.lastError).toBe(
+      'Visita registrada em dobro no mesmo dia; o resultado ficou na primeira'
+    )
   })
 })
