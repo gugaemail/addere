@@ -22,6 +22,30 @@ export function productSearchWhere(search?: string): Prisma.ProductWhereInput {
   }
 }
 
+/** Teto de códigos por chamada de GET /products?codes= (plano 036) */
+export const MAX_PRODUCT_CODES = 100
+
+/**
+ * "a,b , ,c" → ['a', 'b', 'c']: lista separada por vírgula, aparada, sem
+ * vazios. Quem chama confere o teto.
+ */
+export function parseProductCodes(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((code) => code.trim())
+    .filter(Boolean)
+}
+
+/**
+ * Produtos ativos por código Protheus (plano 036): o mix da visita acha o
+ * produto que ficou fora dos 500 da lista completa do app.
+ */
+export async function listProductsByCodes(companyId: string, codes: string[]) {
+  return prisma.product.findMany({
+    where: { companyId, active: true, protheusCode: { in: codes } },
+  })
+}
+
 export async function listProducts(companyId: string, search?: string) {
   return prisma.product.findMany({
     where: {

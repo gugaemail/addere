@@ -177,6 +177,22 @@ describe('GET /intel/app/home e /plan', () => {
     expect(body.goal).toBeNull()
   })
 
+  // Plano 036: o id do cliente vem junto — a visita e a ficha abrem o cliente
+  // que ficou fora dos 500 da lista do app
+  it('plan traz o customerId do cliente; sem o cliente no banco, null', async () => {
+    prismaMock.visitPlan.findUnique.mockResolvedValue(fakePlan())
+    prismaMock.customer.findMany.mockResolvedValue([
+      { id: 'cust-a', protheusCode: 'A', loja: '01', name: 'Cliente A' },
+    ])
+    const res = await app.inject({ method: 'GET', url: '/intel/app/plan', headers: auth() })
+    expect(res.json().items[0].customerId).toBe('cust-a')
+    expect(prismaMock.customer.findMany.mock.calls[0][0].select.id).toBe(true)
+
+    prismaMock.customer.findMany.mockResolvedValue([])
+    const missing = await app.inject({ method: 'GET', url: '/intel/app/plan', headers: auth() })
+    expect(missing.json().items[0].customerId).toBeNull()
+  })
+
   it('sem plano do dia → 404 com mensagem amigável', async () => {
     const res = await app.inject({ method: 'GET', url: '/intel/app/plan', headers: auth() })
     expect(res.statusCode).toBe(404)
