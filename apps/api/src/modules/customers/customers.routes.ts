@@ -24,7 +24,10 @@ export default async function customersRoutes(app: FastifyInstance) {
     { preHandler: [authenticate, requireCompany] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string }
-      const customer = await getCustomerById(request.user.companyId!, id)
+      const customer = await getCustomerById(request.user.companyId!, id, {
+        id: request.user.sub,
+        role: request.user.role,
+      })
       return reply.send(customer)
     }
   )

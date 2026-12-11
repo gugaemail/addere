@@ -2,7 +2,8 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@addere/db'
 import type { UserRole } from '@addere/types'
 import { notFound } from '../../lib/errors'
-import { customerWhere, resolveViewerScope } from '../users/data-scope'
+import { customerWhere, orderOwnerIds, resolveViewerScope } from '../users/data-scope'
+import { ownerWhere } from '../orders/orders.service'
 
 const DEFAULT_LIMIT = 500
 
@@ -50,11 +51,28 @@ export async function listCustomers(
   })
 }
 
-export async function getCustomerById(companyId: string, id: string) {
+/**
+ * Ficha do cliente com o recorte de quem vê (plano 024): o cliente tem de
+ * estar na carteira do visualizador, e os pedidos listados são só os que ele
+ * pode ver na aba Pedidos. Fora do recorte é 404, não 403: não confirma que o
+ * id existe.
+ */
+export async function getCustomerById(
+  companyId: string,
+  id: string,
+  viewer: { id: string; role: UserRole }
+) {
+  const scope = await resolveViewerScope(viewer.id, viewer.role)
+  const [scopeWhere, owners] = await Promise.all([
+    customerWhere(companyId, scope),
+    orderOwnerIds(companyId, scope),
+  ])
+
   const customer = await prisma.customer.findFirst({
-    where: { id, companyId, active: true },
+    where: { id, companyId, active: true, ...scopeWhere },
     include: {
       orders: {
+        where: ownerWhere(owners),
         orderBy: { createdAt: 'desc' },
         take: 50,
         include: {
