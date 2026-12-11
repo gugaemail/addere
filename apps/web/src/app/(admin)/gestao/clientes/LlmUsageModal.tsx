@@ -13,6 +13,7 @@ import {
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { toast } from 'sonner'
 import {
+  SAO_PAULO_TZ,
   LLM_MODEL_OPTIONS,
   type ClientListItemDto,
   type LlmEvalRunDto,
@@ -727,7 +728,7 @@ function EvalRunRow({
   onUse: (model: LlmModelId) => void
 }) {
   const when = new Date(run.finishedAt ?? run.startedAt).toLocaleString('pt-BR', {
-    timeZone: 'America/Sao_Paulo',
+    timeZone: SAO_PAULO_TZ,
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',

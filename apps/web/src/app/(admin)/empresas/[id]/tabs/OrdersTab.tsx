@@ -23,6 +23,8 @@ import {
   toggleSort,
   type SortConfig,
 } from './shared'
+import { formatDateTimeBrasilia } from '@/lib/contract-ui'
+import { formatDate } from '@/lib/utils'
 
 function OrderStatusBadge({ status }: { status: OrderStatus | string }) {
   const variants: Record<string, 'warning' | 'success' | 'danger'> = {
@@ -89,7 +91,7 @@ function OrderDetail({ order }: { order: CompanyOrder }) {
           )}
           {order.notes && <span>Obs: {order.notes}</span>}
           {order.syncedAt && (
-            <span>Sincronizado: {new Date(order.syncedAt).toLocaleString('pt-BR')}</span>
+            <span>Sincronizado: {formatDateTimeBrasilia(order.syncedAt, true)}</span>
           )}
         </div>
       )}
@@ -227,7 +229,7 @@ export function OrdersTab({ companyId }: { companyId: string }) {
       header: <SortHeader label="Data" col="date" sort={sort} onSort={onSort} />,
       render: (o) => (
         <span className="text-[var(--text-muted)] text-xs">
-          {new Date(o.createdAt).toLocaleDateString('pt-BR')}
+          {formatDate(o.createdAt)}
         </span>
       ),
     },

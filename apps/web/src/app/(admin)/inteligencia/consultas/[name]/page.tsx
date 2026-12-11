@@ -49,6 +49,8 @@ import { useCompanyContext } from '@/contexts/CompanyContext'
 import { needsActiveCompany } from '@/lib/intel-helpers'
 import { SelectCompanyNotice } from '@/components/intel/SelectCompanyNotice'
 import { ReconciliationAuditPanel } from '@/components/intel/ReconciliationAuditPanel'
+import { formatDateTimeBrasilia } from '@/lib/contract-ui'
+import { formatDate } from '@/lib/utils'
 
 // URL em português ↔ nome do contrato na API
 const SLUG_TO_NAME: Record<string, string> = {
@@ -287,7 +289,7 @@ export default function ConsultaPage() {
           title={
             data.goalMeta.viaApi
               ? `Metas lidas da API dedicada (apiMetaVend) — último snapshot: ${
-                  data.goalMeta.lastSnapshotAt ? new Date(data.goalMeta.lastSnapshotAt).toLocaleString('pt-BR') : 'nunca'
+                  data.goalMeta.lastSnapshotAt ? formatDateTimeBrasilia(data.goalMeta.lastSnapshotAt, true) : 'nunca'
                 }`
               : 'API de metas (apiMetaVend) não cadastrada nesta empresa'
           }
@@ -303,10 +305,10 @@ export default function ConsultaPage() {
           <>
             <span>
               v{query.version} · {query.published ? 'publicada' : 'rascunho'}
-              {query.publishedAt && ` em ${new Date(query.publishedAt).toLocaleDateString('pt-BR')}`}
+              {query.publishedAt && ` em ${formatDate(query.publishedAt)}`}
             </span>
             <span>
-              prévia: {query.validatedAt ? `ok em ${new Date(query.validatedAt).toLocaleString('pt-BR')}` : 'pendente'}
+              prévia: {query.validatedAt ? `ok em ${formatDateTimeBrasilia(query.validatedAt, true)}` : 'pendente'}
             </span>
             <span>
               reconciliação:{' '}
@@ -449,7 +451,7 @@ export default function ConsultaPage() {
             {dirty && <p className="mt-2 text-xs text-warning">Salve o rascunho antes de rodar a prévia.</p>}
             {query?.validatedAt && (
               <p className="mt-2 flex items-center gap-1.5 text-xs text-success">
-                <CheckCircle2 size={13} aria-hidden /> Prévia ok em {new Date(query.validatedAt).toLocaleString('pt-BR')}
+                <CheckCircle2 size={13} aria-hidden /> Prévia ok em {formatDateTimeBrasilia(query.validatedAt, true)}
                 {query.validatedBy && ` por ${query.validatedByName ?? query.validatedBy}`}
               </p>
             )}

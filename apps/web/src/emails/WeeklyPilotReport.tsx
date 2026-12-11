@@ -13,6 +13,7 @@ import {
   Preview,
 } from '@react-email/components'
 import { BRAND, EMAIL_PALETTE as P } from '@/lib/brand-tokens'
+import { formatDate } from '@/lib/utils'
 
 interface Metric {
   current: number | null
@@ -118,8 +119,7 @@ export function WeeklyPilotReport({ report }: { report: WeeklyReportData }) {
               Relatório semanal · {report.clientName} · Semana {report.weekNumber}
             </Text>
             <Text style={{ margin: '4px 0 0', color: BRAND.muted, fontSize: 12 }}>
-              {new Date(report.período.start).toLocaleDateString('pt-BR')} a{' '}
-              {new Date(report.período.end).toLocaleDateString('pt-BR')}
+              {formatDate(report.período.start)} a {formatDate(report.período.end)}
             </Text>
           </Section>
 

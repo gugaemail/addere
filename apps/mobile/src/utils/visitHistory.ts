@@ -10,7 +10,7 @@
 // opções (Este mês / Mês passado), nunca uma janela de dias: um mês civil
 // isolado nunca passa de 31 dias, bem dentro do teto de 90 da API.
 import type { ContactChannel, VisitHistoryItemDto } from '@addere/types'
-import { weekdayOf } from './calendar'
+import { SAO_PAULO_TZ, weekdayOf } from './calendar'
 
 const WEEKDAY_FULL = ['DOMINGO', 'SEGUNDA', 'TERÇA', 'QUARTA', 'QUINTA', 'SEXTA', 'SÁBADO'] as const
 
@@ -113,7 +113,7 @@ export function remoteContactLabel(channel: ContactChannel | null): string {
  */
 export function visitMetaLine(item: VisitHistoryItemDto): string {
   const time = new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Sao_Paulo',
+    timeZone: SAO_PAULO_TZ,
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(item.arrivedAt))
