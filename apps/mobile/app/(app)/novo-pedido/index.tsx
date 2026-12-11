@@ -698,6 +698,12 @@ export default function NovoPedidoScreen() {
     setCondPag(c)
   }, [customer, transportadoras, condPags])
 
+  // Id do pedido gerado no app (plano 026): vai na tentativa e na fila, e o
+  // reenvio devolve o pedido já criado em vez de criar outro. Só muda depois
+  // de um envio que deu certo (ou ficou na fila): tocar em "Confirmar" de novo
+  // depois de um erro é reenviar o MESMO pedido.
+  const clientRequestIdRef = useRef(generateUuid())
+
   function handleStep1Complete(c: Customer, b: Branch) {
     setCustomer(c)
     setBranch(b)
@@ -720,9 +726,12 @@ export default function NovoPedidoScreen() {
         notes: notes || undefined,
         transportId: transportadora?.id,
         condId: condPag?.id,
+        clientRequestId: clientRequestIdRef.current,
       })
 
       setIsPending(false)
+      // Enviado ou na fila: o próximo pedido desta tela é outro pedido
+      if (result.synced || result.queued) clientRequestIdRef.current = generateUuid()
 
       // O servidor dá 422 em orderId de pedido que não é do próprio usuário
       // (assertOwnOrder) — nunca mande um id local de pedido offline.
