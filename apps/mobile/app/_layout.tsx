@@ -10,6 +10,7 @@ import * as Sentry from '@sentry/react-native'
 import { env } from '../src/config/env'
 import { useFonts } from '../src/hooks/useFonts'
 import { queryClient } from '../src/lib/query-client'
+import { shouldPersistQuery } from '../src/lib/persistPolicy'
 import { useAuthStore } from '../src/store/auth.store'
 import { useCompanyStore } from '../src/store/company.store'
 import { startSyncListener } from '../src/services/syncEngine'
@@ -163,7 +164,8 @@ const asyncStoragePersister = createAsyncStoragePersister({
 })
 
 // Todas as queries com sucesso são persistidas (inclui 'meta-vendedor',
-// que substituiu o antigo cache manual do dashboard em AsyncStorage)
+// que substituiu o antigo cache manual do dashboard em AsyncStorage), menos o
+// resultado de cada busca em Clientes e Produtos (plano 036, persistPolicy)
 
 export default function RootLayout() {
   const { fontsLoaded } = useFonts()
@@ -179,7 +181,7 @@ export default function RootLayout() {
             persister: asyncStoragePersister,
             maxAge: 1000 * 60 * 60 * 24 * 7,
             dehydrateOptions: {
-              shouldDehydrateQuery: (query) => query.state.status === 'success',
+              shouldDehydrateQuery: shouldPersistQuery,
             },
           }}
         >
