@@ -3,7 +3,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 vi.mock('@addere/db', async () => (await import('../../../../test-utils/prisma-mock')).mockDb())
 
 const runMock = vi.fn()
-vi.mock('../../protheus-sql/sql-api.adapter', () => ({
+// resolveSqlApiConfig real: a mensagem do corte cita o teto da empresa
+vi.mock('../../protheus-sql/sql-api.adapter', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../protheus-sql/sql-api.adapter')>()),
   resolveSqlAdapter: () => ({ run: runMock }),
 }))
 
@@ -64,6 +66,41 @@ describe('syncContract — consulta legada (sem {{DESDE}})', () => {
     expect(prismaMock.openTitle.createMany).toHaveBeenCalled()
     expect(prismaMock.intelSyncCursor.findUnique).not.toHaveBeenCalled()
     expect(prismaMock.intelSyncCursor.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('syncContract — carga cortada no teto (plano 027)', () => {
+  it('legado cortado não apaga os títulos nem grava a parte', async () => {
+    publish(LEGACY_TITLES_SQL)
+    runMock.mockResolvedValue({ rows: [title('T1', 100, '')], ms: 5, truncated: true })
+
+    await expect(syncContract(COMPANY, 'OPEN_TITLES')).rejects.toThrow(
+      /cortada \(teto de 50000 linhas/
+    )
+    expect(prismaMock.openTitle.deleteMany).not.toHaveBeenCalled()
+    expect(prismaMock.openTitle.createMany).not.toHaveBeenCalled()
+  })
+
+  it('incremental cortado não grava nem move o cursor', async () => {
+    publish(TITLES_SQL)
+    prismaMock.intelSyncCursor.findUnique.mockResolvedValue({ stamp: '2026-10-08 11:43:19.920' })
+    runMock.mockResolvedValue({
+      rows: [title('NOVO', 80, '2026-10-08 12:02:00.000')],
+      ms: 5,
+      truncated: true,
+    })
+
+    await expect(syncContract(COMPANY, 'OPEN_TITLES')).rejects.toThrow(/cortada/)
+    expect(prismaMock.openTitle.upsert).not.toHaveBeenCalled()
+    expect(prismaMock.intelSyncCursor.update).not.toHaveBeenCalled()
+  })
+
+  it('cita o teto configurado da empresa', async () => {
+    publish(LEGACY_TITLES_SQL)
+    runMock.mockResolvedValue({ rows: [], ms: 5, truncated: true })
+    const company = { id: 'c1', syncConfig: { sqlApi: { maxRows: 80_000 } } } as unknown as Company
+
+    await expect(syncContract(company, 'OPEN_TITLES')).rejects.toThrow(/teto de 80000 linhas/)
   })
 })
 
