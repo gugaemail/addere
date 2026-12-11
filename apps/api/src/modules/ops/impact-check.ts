@@ -2,36 +2,16 @@
 // `scripts/tenant-impact-check.ts` só orquestra as consultas; o que dá para
 // testar sem banco fica aqui, com tipos checados e testes.
 
-const SP_TIME_ZONE = 'America/Sao_Paulo'
-
-const spHourFormat = new Intl.DateTimeFormat('en-US', {
-  timeZone: SP_TIME_ZONE,
-  hour: 'numeric',
-  hourCycle: 'h23',
-})
-
-const spDateFormat = new Intl.DateTimeFormat('en-US', {
-  timeZone: SP_TIME_ZONE,
-  year: 'numeric',
-  month: 'numeric',
-  day: 'numeric',
-})
-
-function part(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes): number {
-  return Number(parts.find((p) => p.type === type)?.value)
-}
+import { zonedParts } from '@addere/types'
 
 /** Hora 0–23 do instante no fuso de São Paulo */
 export function saoPauloHour(d: Date): number {
-  return part(spHourFormat.formatToParts(d), 'hour') % 24
+  return zonedParts(d).hour
 }
 
 /** O instante cai no último dia do mês, no calendário de São Paulo */
 export function isLastDayOfMonthSaoPaulo(d: Date): boolean {
-  const parts = spDateFormat.formatToParts(d)
-  const year = part(parts, 'year')
-  const month = part(parts, 'month') // 1–12
-  const day = part(parts, 'day')
+  const { year, month, day } = zonedParts(d) // month 1–12
   // Dia 0 do mês seguinte é o último dia deste
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
   return day === lastDay
