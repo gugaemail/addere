@@ -310,7 +310,10 @@ Commit: `feat(clientes): último preço faturado por produto (plano 050)`
 1. **Funções puras** em `utils/lastPrice.ts`:
 
    ```ts
-   /** "Último: R$ 12,30 · NF 000123 · 05/11/26" */
+   /** { price: "R$ 12,30", meta: "NF 000123 · 05/11/26" }: as duas linhas do item do carrinho */
+   export function lastPriceParts(item: LastPriceItem): { price: string; meta: string }
+
+   /** "Último: R$ 12,30 · NF 000123 · 05/11/26": a linha única do catálogo */
    export function lastPriceLabel(item: LastPriceItem): string
 
    /** O item com o último preço; desconto vai a 0 (o D2_PRCVEN já é líquido). */
@@ -337,21 +340,34 @@ Commit: `feat(clientes): último preço faturado por produto (plano 050)`
    `lastPriceLabel` em texto secundário, com o ícone `History` do Lucide.
 
 4. **Item do carrinho** (`CartItemEditor`, prop nova
-   `lastPrice?: LastPriceItem` e `onUseLastPrice?: () => void`): abaixo do
-   campo de preço, o `lastPriceLabel` e um botão de texto **"Usar"**. O botão
-   some quando o item já está com aquele preço e desconto zero.
+   `lastPrice?: LastPriceItem` e `onUseLastPrice?: () => void`): numa faixa de
+   largura inteira logo abaixo da linha de quantidade, preço e subtotal (a
+   coluna do preço é estreita demais para o rótulo), com fundo
+   `colors.brand.tint`, o ícone `History`, o preço em duas linhas
+   ("Último: **R$ 82,50**" e, embaixo, "NF 004512 · 05/11/26") e, à direita,
+   um botão de texto **"Usar"**. Quando o item já está com aquele preço e
+   desconto zero, o botão dá lugar a "✓ Em uso" (ícone `Check`). Decidido na
+   maquete aprovada em 14/12.
 
 5. **Todos os itens** (passo 3 do pedido novo e tela de edição): no topo da
    lista de itens, quando `itemsToUpdate` não for vazio, o botão do kit
-   (`Button`, variante secundária) **"Usar o último preço em todos os itens"**.
-   O toque abre um `Alert.alert` de confirmação:
+   (`Button`, variante secundária, largura inteira, ícone `History`)
+   **"Usar o último preço em todos os itens"**. O toque abre um
+   `Alert.alert` com o título **"Usar o último preço?"**, os botões
+   **"Cancelar"** e **"Trocar preços"** e a mensagem:
 
    > Trocar o preço de N itens pelo último preço faturado para este cliente?
    > O desconto desses itens volta a zero. Os itens sem nota anterior ficam
    > como estão.
 
-   Confirmado, aplica `applyLastPricesToCart` e mostra, abaixo do botão,
-   "N itens atualizados" e, se houver, "M sem nota anterior".
+   Confirmado, aplica `applyLastPricesToCart` e mostra, no lugar do botão
+   (que some, porque não sobra item a trocar), uma faixa com
+   "N itens atualizados" e, se houver, "M sem nota anterior". Um "Usar" num
+   item depois disso tira a faixa.
+
+   Atenção, aprovado na maquete: num item com desconto, "Usar" pode **subir**
+   o subtotal (R$ 145,00 com 5% = R$ 137,75 vira R$ 138,00 sem desconto). É o
+   comportamento certo, porque o preço da nota já é líquido.
 
 6. **Remontar os campos**: como o preço é não controlado, um contador de
    revisão no estado da tela entra na `key` de cada `CartItemEditor` e sobe a
