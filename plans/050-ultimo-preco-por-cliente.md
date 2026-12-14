@@ -16,6 +16,7 @@
 
 ## Status
 
+- **Situação**: DONE em 14/12/2026 (desligado por padrão; falta o roteiro no aparelho)
 - **Prioridade**: P2
 - **Esforço**: M
 - **Risco**: LOW. Desligado por padrão, e o preço do pedido só muda quando o

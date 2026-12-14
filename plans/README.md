@@ -682,8 +682,8 @@ empresa muda.
 
 | Plano | Título | Prior. | Esforço | Risco | Depende de | Toca o app | Migration | Status |
 |---|---|---|---|---|---|---|---|---|
-| 049 | Condição de pagamento com busca no app, ligada por empresa | P2 | M | LOW | — | **sim**, OTA | **sim** (coluna `appConfig`) | TODO |
-| 050 | Último preço faturado por cliente e produto, ligado por empresa | P2 | M | LOW | **049** | **sim**, OTA | **sim** (coluna `unitPrice` em `intel_sales_items`) | TODO |
+| 049 | Condição de pagamento com busca no app, ligada por empresa | P2 | M | LOW | — | **sim**, OTA | **sim** (coluna `appConfig`) | DONE (desligado por padrão) |
+| 050 | Último preço faturado por cliente e produto, ligado por empresa | P2 | M | LOW | **049** | **sim**, OTA | **sim** (coluna `unitPrice` em `intel_sales_items`) | DONE (desligado por padrão) |
 
 - **049 cria a base:** a coluna `Company.appConfig`, o `resolveAppConfig`, as
   rotas `/companies/:id/app-config` e `/companies/me/app-config` e a aba
@@ -700,6 +700,14 @@ empresa muda.
   meses). O painel avisa o que falta.
 - **Fica para depois:** último preço só da filial do pedido (a nota
   sincronizada não guarda a filial).
+- **Implementados em 14/12, num PR só para a `staging`** (o 050 depende do
+  049). O que falta é do usuário: o roteiro no aparelho (passo 7 do 049 e
+  passo 6 do 050), o OTA depois do deploy da API e, por empresa, ligar na aba
+  "Aplicativo" (no 050, antes, acrescentar `D2_PRCVEN AS preco_unit` à
+  consulta de vendas, publicar e rodar a Carga inicial).
+- **Diferenças do plano:** a rota do último preço também ignora nota com
+  preço unitário zero (o plano pedia só "não nulo"), e a aba Aplicativo tem um
+  aviso a mais, para a consulta de vendas não publicada.
 
 ### O que funciona antes do build
 

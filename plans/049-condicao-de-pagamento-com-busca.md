@@ -14,6 +14,7 @@
 
 ## Status
 
+- **Situação**: DONE em 14/12/2026 (desligado por padrão; falta o roteiro no aparelho)
 - **Prioridade**: P2
 - **Esforço**: M
 - **Risco**: LOW. Padrão desligado: nenhuma empresa muda até alguém ligar no
