@@ -12,6 +12,7 @@ export * from './reais-por-extenso'
 export * from './order-pricing'
 export * from './sao-paulo'
 export * from './app-config'
+export * from './last-price'
 import type { PendingDocumentRef } from './contract-template'
 
 // ─── Auth ──────────────────────────────────────────────────────────────────
