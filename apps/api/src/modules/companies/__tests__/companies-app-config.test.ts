@@ -59,6 +59,34 @@ describe('resolveAppConfig', () => {
   })
 })
 
+describe('resolveAppConfig — lastPrice (plano 050)', () => {
+  it('ausente vale desligado com 365 dias', () => {
+    expect(resolveAppConfig({}).lastPrice).toEqual({ enabled: false, maxAgeDays: 365 })
+  })
+
+  it('parcial: o que veio vale, o resto é padrão', () => {
+    expect(resolveAppConfig({ lastPrice: { enabled: true } }).lastPrice).toEqual({
+      enabled: true,
+      maxAgeDays: 365,
+    })
+    expect(resolveAppConfig({ lastPrice: { maxAgeDays: 90 } }).lastPrice).toEqual({
+      enabled: false,
+      maxAgeDays: 90,
+    })
+  })
+
+  it('inválido vira padrão: só true liga, janela fora de 30 a 730 vira 365', () => {
+    for (const enabled of ['true', 1, null]) {
+      expect(resolveAppConfig({ lastPrice: { enabled } }).lastPrice.enabled).toBe(false)
+    }
+    for (const maxAgeDays of [29, 731, 90.5, '90', null]) {
+      expect(resolveAppConfig({ lastPrice: { maxAgeDays } }).lastPrice.maxAgeDays).toBe(365)
+    }
+    expect(resolveAppConfig({ lastPrice: { maxAgeDays: 30 } }).lastPrice.maxAgeDays).toBe(30)
+    expect(resolveAppConfig({ lastPrice: { maxAgeDays: 730 } }).lastPrice.maxAgeDays).toBe(730)
+  })
+})
+
 describe('mergeAppConfig', () => {
   it('mescla objetos chave a chave e preserva chave desconhecida', () => {
     const stored = { pickers: { paymentTerms: 'SEARCH' }, futuro: { a: 1 } }
@@ -124,6 +152,36 @@ describe('PATCH /companies/:id/app-config', () => {
       },
     })
     expect(res.json().pickers).toEqual({ paymentTerms: 'SEARCH', carrier: 'SEARCH' })
+  })
+
+  it('PATCH de lastPrice preserva os seletores', async () => {
+    prismaMock.company.findUnique.mockResolvedValue({
+      appConfig: { pickers: { paymentTerms: 'SEARCH', carrier: 'LIST' } },
+    })
+    const res = await patch({ lastPrice: { enabled: true, maxAgeDays: 180 } })
+    expect(res.statusCode).toBe(200)
+    expect(prismaMock.company.update).toHaveBeenCalledWith({
+      where: { id: COMPANY_A },
+      data: {
+        appConfig: {
+          pickers: { paymentTerms: 'SEARCH', carrier: 'LIST' },
+          lastPrice: { enabled: true, maxAgeDays: 180 },
+        },
+      },
+    })
+    expect(res.json().lastPrice).toEqual({ enabled: true, maxAgeDays: 180 })
+  })
+
+  it('janela fora de 30 a 730 dias, ou chave a mais em lastPrice, é 400', async () => {
+    for (const body of [
+      { lastPrice: { maxAgeDays: 10 } },
+      { lastPrice: { maxAgeDays: 1000 } },
+      { lastPrice: { enabled: true, prefill: true } },
+    ]) {
+      const res = await patch(body)
+      expect(res.statusCode).toBe(400)
+    }
+    expect(prismaMock.company.update).not.toHaveBeenCalled()
   })
 
   it('valor fora do enum é 400, sem gravar', async () => {

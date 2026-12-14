@@ -5,9 +5,12 @@ import {
   findDuplicateOrderGroups,
   isSuspiciousUnitPrice,
   maxRowsInMetadata,
+  salesHasUnitPrice,
+  salesValueExpression,
   urlHostOnly,
   type OrderForDuplicates,
 } from '../impact-check'
+import { QUERY_CONTRACTS } from '../../intelligence/protheus-sql/contracts'
 
 describe('saoPauloHour', () => {
   it('converte o instante UTC para a hora de São Paulo', () => {
@@ -120,5 +123,55 @@ describe('urlHostOnly', () => {
     expect(urlHostOnly(null)).toBeNull()
     expect(urlHostOnly('')).toBeNull()
     expect(urlHostOnly('não é url')).toBeNull()
+  })
+})
+
+// Plano 050: o que a consulta de vendas publicada grava como valor, e se ela
+// já traz o preço unitário da nota
+describe('salesValueExpression', () => {
+  it('pega a coluna antes de AS valor', () => {
+    expect(salesValueExpression('SELECT D2_DOC AS pedido, D2_VALBRUT AS valor FROM SD2010')).toBe(
+      'D2_VALBRUT'
+    )
+  })
+
+  it('não diferencia maiúsculas e aceita quebra de linha', () => {
+    expect(salesValueExpression('select d2_doc as pedido,\n   D2_TOTAL\n   as VALOR\nfrom x')).toBe(
+      'D2_TOTAL'
+    )
+  })
+
+  it('expressão com vírgula dentro de parênteses sai inteira', () => {
+    expect(salesValueExpression('SELECT a AS pedido, ROUND(D2_TOTAL, 2) AS valor FROM x')).toBe(
+      'ROUND(D2_TOTAL, 2)'
+    )
+  })
+
+  it('a primeira coluna do SELECT', () => {
+    expect(salesValueExpression('SELECT D2_VALBRUT AS valor, D2_DOC AS pedido FROM x')).toBe(
+      'D2_VALBRUT'
+    )
+  })
+
+  it('sem a coluna, ou com outro nome parecido, null', () => {
+    expect(salesValueExpression('SELECT D2_DOC AS pedido FROM x')).toBeNull()
+    expect(salesValueExpression('SELECT D2_TOTAL AS valor_total FROM x')).toBeNull()
+  })
+
+  it('nas referências do contrato SALES: nota com D2_VALBRUT, pedido com C6_VALOR', () => {
+    const refs = QUERY_CONTRACTS.SALES.referenceSql.map((r) => salesValueExpression(r.sql))
+    expect(refs).toEqual(['D2_VALBRUT', 'D2_VALBRUT', 'C6_VALOR'])
+  })
+})
+
+describe('salesHasUnitPrice', () => {
+  it('acha AS preco_unit em qualquer caixa', () => {
+    expect(salesHasUnitPrice('SELECT D2_PRCVEN AS preco_unit FROM x')).toBe(true)
+    expect(salesHasUnitPrice('select d2_prcven\n as PRECO_UNIT from x')).toBe(true)
+  })
+
+  it('sem a coluna, false', () => {
+    expect(salesHasUnitPrice('SELECT D2_VALBRUT AS valor FROM x')).toBe(false)
+    expect(salesHasUnitPrice('SELECT D2_PRCVEN AS preco_unitario FROM x')).toBe(false)
   })
 })

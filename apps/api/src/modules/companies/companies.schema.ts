@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { FIELD_REGISTRY_KEYS, PICKER_MODES } from '@addere/types'
+import { FIELD_REGISTRY_KEYS, LAST_PRICE_MAX_AGE_DAYS, PICKER_MODES } from '@addere/types'
 import type { PickerMode } from '@addere/types'
 import { clientProfileSchema } from '../billing/billing.schema'
 import { isReservedVendorCode } from '../../lib/vendor-code'
@@ -164,6 +164,19 @@ export const updateAppConfigSchema = z
       .object({
         paymentTerms: pickerModeSchema.optional(),
         carrier: pickerModeSchema.optional(),
+      })
+      .strict()
+      .optional(),
+    // Último preço faturado (plano 050)
+    lastPrice: z
+      .object({
+        enabled: z.boolean().optional(),
+        maxAgeDays: z
+          .number()
+          .int()
+          .min(LAST_PRICE_MAX_AGE_DAYS.min)
+          .max(LAST_PRICE_MAX_AGE_DAYS.max)
+          .optional(),
       })
       .strict()
       .optional(),
