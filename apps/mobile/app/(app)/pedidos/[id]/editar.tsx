@@ -7,6 +7,7 @@ import { useCatalog } from '../../../../src/hooks/useCatalog'
 import { useDebouncedValue } from '../../../../src/hooks/useDebounce'
 import { useTransportadoras } from '../../../../src/hooks/useTransportadoras'
 import { useCondPags } from '../../../../src/hooks/useCondPags'
+import { useLastPrices } from '../../../../src/hooks/useLastPrices'
 import {
   useAppConfig,
   useFieldVisible,
@@ -24,6 +25,10 @@ import { KeyboardAwareScrollView } from '../../../../src/components/ui/KeyboardA
 import { LoadingState } from '../../../../src/components/Skeleton'
 import { PickerField } from '../../../../src/components/order-form/PickerField'
 import { CartItemEditor } from '../../../../src/components/order-form/CartItemEditor'
+import {
+  LastPriceBulkAction,
+  useLastPriceCart,
+} from '../../../../src/components/order-form/LastPriceBulkAction'
 import {
   useOrderValidation,
   useOrderFormErrors,
@@ -93,6 +98,16 @@ export default function EditarPedidoScreen() {
     clearItemErrors,
     hasErrors: showErrorSummary,
   } = useOrderFormErrors()
+
+  // Último preço do cliente do pedido (plano 050): "Usar" num item ou em todos
+  const lastPrices = useLastPrices(order?.customer.id)
+  const lastPriceCart = useLastPriceCart({
+    cart,
+    prices: lastPrices,
+    onCartChange: setCart,
+    onItemUpdated: (before, after) =>
+      clearItemErrors(before.productId, changedItemFields(before, after)),
+  })
 
   useEffect(() => {
     if (!order || initialized) return
@@ -186,11 +201,19 @@ export default function EditarPedidoScreen() {
           <Text style={s.emptyText}>Nenhum item. Adicione um produto abaixo.</Text>
         )}
 
+        <LastPriceBulkAction
+          pending={lastPriceCart.pending}
+          result={lastPriceCart.result}
+          onPress={lastPriceCart.confirmApplyToAll}
+        />
+
         {cart.map((item) => (
           <CartItemEditor
-            key={item.productId}
+            key={`${item.productId}:${lastPriceCart.revision}`}
             item={item}
             errors={errors.items[item.productId]}
+            lastPrice={lastPrices.get(item.productId)}
+            onUseLastPrice={() => lastPriceCart.applyToItem(item.productId)}
             onChange={(updated) => {
               clearItemErrors(item.productId, changedItemFields(item, updated))
               setCart((prev) => prev.map((i) => (i.productId === item.productId ? updated : i)))

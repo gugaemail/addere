@@ -1,10 +1,12 @@
 import { useRef } from 'react'
 import { View, Text, TouchableOpacity } from 'react-native'
-import { X } from 'lucide-react-native'
+import { Check, History, X } from 'lucide-react-native'
+import type { LastPriceItem } from '@addere/types'
 import { useFieldVisible, useFieldRequired } from '../../hooks/useFieldConfig'
 import { colors } from '../../theme/colors'
 import { spacing } from '../../theme/spacing'
 import { fmtMoeda, formatDecimalInput, parseDecimalBR } from '../../utils/format'
+import { isUsingLastPrice, lastPriceParts } from '../../utils/lastPrice'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { orderFormStyles as s } from './styles'
@@ -19,6 +21,9 @@ import type { CartItemErrors } from './validation'
 // (formatDecimalInput) e volta lido por parseDecimalBR; cada mudança válida
 // já grava no carrinho, para "Confirmar" com o teclado aberto não perder o
 // último dígito.
+// Último preço do cliente (plano 050): com `lastPrice` e `onUseLastPrice`, uma
+// faixa abaixo do preço mostra a última nota e o botão "Usar" (ou "Em uso").
+// O preço só muda com o toque: quem chama remonta o editor (key) depois.
 type NumField = 'quantity' | 'unitPrice' | 'discount' | 'largura' | 'espessura' | 'tara'
 
 export function CartItemEditor({
@@ -26,11 +31,15 @@ export function CartItemEditor({
   onChange,
   onRemove,
   errors,
+  lastPrice,
+  onUseLastPrice,
 }: {
   item: CartItem
   onChange: (updated: CartItem) => void
   onRemove: () => void
   errors?: CartItemErrors
+  lastPrice?: LastPriceItem
+  onUseLastPrice?: () => void
 }) {
   const showUnitPrice = useFieldVisible('orderItem.unitPrice')
   const showDiscount = useFieldVisible('orderItem.discount')
@@ -206,6 +215,10 @@ export function CartItemEditor({
         </View>
       </View>
 
+      {showUnitPrice && lastPrice && onUseLastPrice && (
+        <LastPriceBand item={item} lastPrice={lastPrice} onUse={onUseLastPrice} />
+      )}
+
       {(showDiscount || showLargura || showEspessura || showTara) && (
         <View style={s.itemExtraRow}>
           {showDiscount && (
@@ -305,6 +318,47 @@ export function CartItemEditor({
             {item.xcrav === '1' ? 'Sim' : 'Não'}
           </Button>
         </View>
+      )}
+    </View>
+  )
+}
+
+// Faixa do último preço: "Último: R$ 82,50" e "NF 004512 · 05/11/26", com
+// "Usar" à direita, ou "Em uso" quando o item já está nesse preço sem desconto
+function LastPriceBand({
+  item,
+  lastPrice,
+  onUse,
+}: {
+  item: CartItem
+  lastPrice: LastPriceItem
+  onUse: () => void
+}) {
+  const { price, meta } = lastPriceParts(lastPrice)
+  return (
+    <View style={s.lastPriceBand}>
+      <History size={16} color={colors.brand.primary} strokeWidth={1.5} />
+      <View style={s.lastPriceTextBox}>
+        <Text style={s.lastPriceLine}>
+          Último: <Text style={s.lastPriceValue}>{price}</Text>
+        </Text>
+        <Text style={s.lastPriceMeta}>{meta}</Text>
+      </View>
+      {isUsingLastPrice(item, lastPrice) ? (
+        <View style={s.lastPriceInUse} accessible accessibilityLabel="Último preço em uso">
+          <Check size={14} color={colors.brand.primary} strokeWidth={1.5} />
+          <Text style={s.lastPriceInUseText}>Em uso</Text>
+        </View>
+      ) : (
+        <Button
+          variant="ghost"
+          size="sm"
+          onPress={onUse}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityLabel={`Usar o último preço em ${item.productName}, ${price}`}
+        >
+          Usar
+        </Button>
       )}
     </View>
   )

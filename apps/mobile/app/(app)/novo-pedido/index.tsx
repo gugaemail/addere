@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { View, Text, FlatList, StyleSheet, Alert, ScrollView, Keyboard } from 'react-native'
 import { useRouter, Stack } from 'expo-router'
-import { ArrowLeft, ArrowRight, Minus, Plus, Search } from 'lucide-react-native'
+import { ArrowLeft, ArrowRight, History, Minus, Plus, Search } from 'lucide-react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import { useLocalSearchParams } from 'expo-router'
 import { useSyncStore } from '../../../src/store/syncStore'
@@ -14,9 +14,11 @@ import { logsImplicitVisit, submitOrder, startOrderSession } from '../../../src/
 import { cartFromMix, mergeProducts, parseMixParam } from '../../../src/utils/orderPrefill'
 import { searchNotice } from '../../../src/utils/localSearch'
 import { withPreferredFirst } from '../../../src/utils/pickerSearch'
+import { lastPriceLabel } from '../../../src/utils/lastPrice'
 import { generateUuid } from '../../../src/utils/uuid'
 import { useTransportadoras } from '../../../src/hooks/useTransportadoras'
 import { useCondPags } from '../../../src/hooks/useCondPags'
+import { useLastPrices } from '../../../src/hooks/useLastPrices'
 import { useAppConfig, useFieldVisible, useFieldRequired } from '../../../src/hooks/useFieldConfig'
 import { useAuthStore } from '../../../src/store/auth.store'
 import { useIntelEnabled } from '../../../src/hooks/useIntelEnabled'
@@ -33,6 +35,10 @@ import { PickerField } from '../../../src/components/order-form/PickerField'
 import { StatusPill } from '../../../src/components/intel/StatusPill'
 import { canOrderFor } from '../../../src/utils/customerBlock'
 import { CartItemEditor } from '../../../src/components/order-form/CartItemEditor'
+import {
+  LastPriceBulkAction,
+  useLastPriceCart,
+} from '../../../src/components/order-form/LastPriceBulkAction'
 import {
   useOrderValidation,
   useOrderFormErrors,
@@ -54,6 +60,7 @@ import {
   type Transportadora,
   type CondPag,
   type CreateOrderItemInput,
+  type LastPriceItem,
 } from '@addere/types'
 import { fmtMoeda, formatDocument } from '../../../src/utils/format'
 import { getApiErrorMessage } from '../../../src/lib/errors'
@@ -199,11 +206,14 @@ function Step1({
 function Step2({
   cart,
   customerUf,
+  lastPrices,
   onCartChange,
   onBack,
 }: {
   cart: CartItem[]
   customerUf: string | null | undefined
+  /** Último preço faturado por produto para o cliente (plano 050) */
+  lastPrices: Map<string, LastPriceItem>
   onCartChange: (cart: CartItem[]) => void
   onBack: () => void
 }) {
@@ -306,18 +316,29 @@ function Step2({
           keyExtractor={(p) => p.id}
           keyboardShouldPersistTaps="handled"
 
-          renderItem={({ item, index }) => (
-            <Card
-              testID={`produto-${index}`}
-              style={styles.listItem}
-              onPress={() => addToCart(item)}
-            >
-              <Text style={styles.listItemTitle}>{item.name}</Text>
-              <Text style={styles.listItemSub}>
-                R$ {fmtMoeda(productPriceForUf(item, customerUf))} / {item.unit}
-              </Text>
-            </Card>
-          )}
+          renderItem={({ item, index }) => {
+            const last = lastPrices.get(item.id)
+            return (
+              <Card
+                testID={`produto-${index}`}
+                style={styles.listItem}
+                onPress={() => addToCart(item)}
+              >
+                <Text style={styles.listItemTitle}>{item.name}</Text>
+                <Text style={styles.listItemSub}>
+                  R$ {fmtMoeda(productPriceForUf(item, customerUf))} / {item.unit}
+                </Text>
+                {last && (
+                  <View style={orderFormStyles.catalogLastPrice}>
+                    <History size={12} color={colors.neutral.textSub} strokeWidth={1.5} />
+                    <Text style={orderFormStyles.catalogLastPriceText} numberOfLines={1}>
+                      {lastPriceLabel(last)}
+                    </Text>
+                  </View>
+                )}
+              </Card>
+            )
+          }}
           ListEmptyComponent={
             <EmptyState
               illustration="products"
@@ -350,6 +371,7 @@ function Step3({
   notes,
   transportadora,
   condPag,
+  lastPrices,
   onCartChange,
   onMennotaChange,
   onNotesChange,
@@ -367,6 +389,7 @@ function Step3({
   notes: string
   transportadora: Transportadora | null
   condPag: CondPag | null
+  lastPrices: Map<string, LastPriceItem>
   onCartChange: (cart: CartItem[]) => void
   onMennotaChange: (mennota: string) => void
   onNotesChange: (notes: string) => void
@@ -407,6 +430,15 @@ function Step3({
     clearItemErrors,
     hasErrors: showErrorSummary,
   } = useOrderFormErrors()
+
+  // Último preço do cliente (plano 050): "Usar" num item ou em todos
+  const lastPriceCart = useLastPriceCart({
+    cart,
+    prices: lastPrices,
+    onCartChange,
+    onItemUpdated: (before, after) =>
+      clearItemErrors(before.productId, changedItemFields(before, after)),
+  })
 
   const total = cartTotal(cart)
 
@@ -456,11 +488,18 @@ function Step3({
         {cart.length === 0 && (
           <Text style={styles.empty}>Nenhum item. Volte e adicione produtos.</Text>
         )}
+        <LastPriceBulkAction
+          pending={lastPriceCart.pending}
+          result={lastPriceCart.result}
+          onPress={lastPriceCart.confirmApplyToAll}
+        />
         {cart.map((item) => (
           <CartItemEditor
-            key={item.productId}
+            key={`${item.productId}:${lastPriceCart.revision}`}
             item={item}
             errors={errors.items[item.productId]}
+            lastPrice={lastPrices.get(item.productId)}
+            onUseLastPrice={() => lastPriceCart.applyToItem(item.productId)}
             onChange={(updated) => {
               clearItemErrors(item.productId, changedItemFields(item, updated))
               onCartChange(cart.map((i) => (i.productId === item.productId ? updated : i)))
@@ -597,6 +636,8 @@ export default function NovoPedidoScreen() {
   const [customer, setCustomer] = useState<Customer | null>(null)
   const [branch, setBranch] = useState<Branch | null>(null)
   const [cart, setCart] = useState<CartItem[]>([])
+  // Último preço faturado por produto para o cliente escolhido (plano 050)
+  const lastPrices = useLastPrices(customer?.id)
   const [mennota, setMennota] = useState('')
   const [notes, setNotes] = useState('')
   const [transportadora, setTransportadora] = useState<Transportadora | null>(null)
@@ -910,6 +951,7 @@ export default function NovoPedidoScreen() {
             <Step2
               cart={cart}
               customerUf={customer?.uf}
+              lastPrices={lastPrices}
               onCartChange={setCart}
               onBack={() => setStep(1)}
             />
@@ -935,6 +977,7 @@ export default function NovoPedidoScreen() {
             notes={notes}
             transportadora={transportadora}
             condPag={condPag}
+            lastPrices={lastPrices}
             onCartChange={setCart}
             onMennotaChange={setMennota}
             onNotesChange={setNotes}

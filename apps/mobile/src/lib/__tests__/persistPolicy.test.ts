@@ -13,6 +13,10 @@ describe('shouldPersistQuery (plano 036)', () => {
     expect(shouldPersistQuery(success(['customers', 'list', 'ana']))).toBe(false)
   })
 
+  it('o último preço do cliente vai, para valer sem sinal (plano 050)', () => {
+    expect(shouldPersistQuery(success(['last-prices', 'cust-1']))).toBe(true)
+  })
+
   it('o resto continua como antes: só o que deu certo', () => {
     expect(shouldPersistQuery(success(['plan', 'today']))).toBe(true)
     expect(shouldPersistQuery({ queryKey: ['plan', 'today'], state: { status: 'error' } })).toBe(
