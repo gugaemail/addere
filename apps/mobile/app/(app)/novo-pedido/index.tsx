@@ -13,10 +13,11 @@ import { useDebouncedValue } from '../../../src/hooks/useDebounce'
 import { logsImplicitVisit, submitOrder, startOrderSession } from '../../../src/utils/createOrder'
 import { cartFromMix, mergeProducts, parseMixParam } from '../../../src/utils/orderPrefill'
 import { searchNotice } from '../../../src/utils/localSearch'
+import { withPreferredFirst } from '../../../src/utils/pickerSearch'
 import { generateUuid } from '../../../src/utils/uuid'
 import { useTransportadoras } from '../../../src/hooks/useTransportadoras'
 import { useCondPags } from '../../../src/hooks/useCondPags'
-import { useFieldVisible, useFieldRequired } from '../../../src/hooks/useFieldConfig'
+import { useAppConfig, useFieldVisible, useFieldRequired } from '../../../src/hooks/useFieldConfig'
 import { useAuthStore } from '../../../src/store/auth.store'
 import { useIntelEnabled } from '../../../src/hooks/useIntelEnabled'
 import { useHasVendorCode } from '../../../src/hooks/useProfile'
@@ -378,6 +379,7 @@ function Step3({
 }) {
   const { data: transportadoras = [], isLoading: loadingTransp } = useTransportadoras()
   const { data: condPags = [], isLoading: loadingCond } = useCondPags()
+  const { pickers } = useAppConfig()
   const permissions = useAuthStore((s) => s.permissions)
   const canChangeCarrier = permissions.includes('orders.change_carrier')
   const canChangePaymentTerms = permissions.includes('orders.change_payment_terms')
@@ -407,6 +409,16 @@ function Step3({
   } = useOrderFormErrors()
 
   const total = cartTotal(cart)
+
+  // Na folha com busca (plano 049), a condição padrão do cliente vai para o topo
+  const condPagItems = condPags.map((c) => ({ id: c.id, nome: c.nome, code: c.protheusCode }))
+  const preferredCondPagId = customer.condPagPadrao
+    ? (condPags.find((c) => c.protheusCode === customer.condPagPadrao)?.id ?? null)
+    : null
+  const condPagOptions =
+    pickers.paymentTerms === 'SEARCH'
+      ? withPreferredFirst(condPagItems, preferredCondPagId)
+      : condPagItems
 
   function handleCancel() {
     Alert.alert('Cancelar pedido', 'Tem certeza que deseja cancelar? Os dados serão perdidos.', [
@@ -465,7 +477,8 @@ function Step3({
         <PickerField
           label={reqTransportadora ? 'Transportadora *' : 'Transportadora'}
           selected={transportadora ? { id: transportadora.id, nome: transportadora.nome } : null}
-          items={transportadoras.map((t) => ({ id: t.id, nome: t.nome }))}
+          items={transportadoras.map((t) => ({ id: t.id, nome: t.nome, code: t.protheusCode }))}
+          mode={pickers.carrier}
           onSelect={(item) => {
             clearError('transportadora')
             onTransportChange(item ? (transportadoras.find((t) => t.id === item.id) ?? null) : null)
@@ -480,7 +493,8 @@ function Step3({
         <PickerField
           label={reqCondPag ? 'Cond. Pagamento *' : 'Cond. Pagamento'}
           selected={condPag ? { id: condPag.id, nome: condPag.nome } : null}
-          items={condPags.map((c) => ({ id: c.id, nome: c.nome }))}
+          items={condPagOptions}
+          mode={pickers.paymentTerms}
           onSelect={(item) => {
             clearError('condPag')
             onCondChange(item ? (condPags.find((c) => c.id === item.id) ?? null) : null)

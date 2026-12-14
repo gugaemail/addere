@@ -7,7 +7,11 @@ import { useCatalog } from '../../../../src/hooks/useCatalog'
 import { useDebouncedValue } from '../../../../src/hooks/useDebounce'
 import { useTransportadoras } from '../../../../src/hooks/useTransportadoras'
 import { useCondPags } from '../../../../src/hooks/useCondPags'
-import { useFieldVisible, useFieldRequired } from '../../../../src/hooks/useFieldConfig'
+import {
+  useAppConfig,
+  useFieldVisible,
+  useFieldRequired,
+} from '../../../../src/hooks/useFieldConfig'
 import { useAuthStore } from '../../../../src/store/auth.store'
 import { fmtMoeda } from '../../../../src/utils/format'
 import { getApiErrorMessage } from '../../../../src/lib/errors'
@@ -54,6 +58,9 @@ export default function EditarPedidoScreen() {
 
   const { data: transportadoras = [], isLoading: loadingTransp } = useTransportadoras()
   const { data: condPags = [], isLoading: loadingCond } = useCondPags()
+  // Modo dos seletores, escolhido pela empresa no painel (plano 049). A ficha
+  // do pedido não traz a condição padrão do cliente: aqui não há preferido
+  const { pickers } = useAppConfig()
   const { data: products = [], isLoading: loadingProducts } = useCatalog(
     debouncedSearch || undefined
   )
@@ -257,7 +264,8 @@ export default function EditarPedidoScreen() {
         <PickerField
           label={reqTransportadora ? 'Transportadora *' : 'Transportadora'}
           selected={transportadora ? { id: transportadora.id, nome: transportadora.nome } : null}
-          items={transportadoras.map((t) => ({ id: t.id, nome: t.nome }))}
+          items={transportadoras.map((t) => ({ id: t.id, nome: t.nome, code: t.protheusCode }))}
+          mode={pickers.carrier}
           onSelect={(item) => {
             clearError('transportadora')
             setTransportadora(item ? (transportadoras.find((t) => t.id === item.id) ?? null) : null)
@@ -273,7 +281,8 @@ export default function EditarPedidoScreen() {
         <PickerField
           label={reqCondPag ? 'Cond. Pagamento *' : 'Cond. Pagamento'}
           selected={condPag ? { id: condPag.id, nome: condPag.nome } : null}
-          items={condPags.map((c) => ({ id: c.id, nome: c.nome }))}
+          items={condPags.map((c) => ({ id: c.id, nome: c.nome, code: c.protheusCode }))}
+          mode={pickers.paymentTerms}
           onSelect={(item) => {
             clearError('condPag')
             setCondPag(item ? (condPags.find((c) => c.id === item.id) ?? null) : null)
