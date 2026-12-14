@@ -137,6 +137,65 @@ export const orderFormStyles = StyleSheet.create({
   pickerItemText: { fontFamily: fontFamily.body, fontSize: 14, color: colors.neutral.text },
   pickerItemSelected: { fontFamily: fontFamily.sansSemibold, color: colors.brand.primary },
 
+  // ── Folha com busca do PickerField (modo SEARCH, plano 049) ─
+  searchSheetOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: colors.overlay.scrim,
+  },
+  searchSheet: {
+    flex: 1,
+    backgroundColor: colors.neutral.bg,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    gap: spacing.md,
+  },
+  searchSheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  searchSheetTitle: {
+    flex: 1,
+    fontFamily: fontFamily.sansBold,
+    fontSize: typography.size.lg,
+    color: colors.brand.dark,
+  },
+  searchSheetClose: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.full,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  searchSheetList: {
+    flex: 1,
+    backgroundColor: colors.neutral.white,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.neutral.border,
+    overflow: 'hidden',
+  },
+  searchSheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 48,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.neutral.bg,
+  },
+  searchSheetRowText: { flex: 1, gap: spacing.xs },
+  searchSheetCode: {
+    fontFamily: fontFamily.body,
+    fontSize: typography.size.xs,
+    color: colors.neutral.textSub,
+  },
+
   // ── Observações (Input multiline) ───────────────────────────
   notesField: {
     backgroundColor: colors.neutral.bg,
