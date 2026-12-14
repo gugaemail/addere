@@ -15,7 +15,7 @@ import { KeyboardInsetView } from '../../components/ui/KeyboardAware'
 import { Button, buttonForeground } from '../../components/ui/Button'
 import { Fingerprint } from 'lucide-react-native'
 import { colors, spacing, radius, typography } from '../../theme'
-import type { CompanyFieldConfig, SyncSchedule, UserPublic } from '@addere/types'
+import type { CompanyAppConfig, CompanyFieldConfig, SyncSchedule, UserPublic } from '@addere/types'
 
 const schema = z.object({
   email: z.string().email('Email inválido'),
@@ -36,6 +36,7 @@ export function LoginScreen() {
   const setAuth = useAuthStore((s) => s.setAuth)
   const setFieldConfig = useCompanyStore((s) => s.setFieldConfig)
   const setSyncSchedule = useCompanyStore((s) => s.setSyncSchedule)
+  const setAppConfig = useCompanyStore((s) => s.setAppConfig)
 
   useEffect(() => {
     async function checkBiometric() {
@@ -76,6 +77,12 @@ export function LoginScreen() {
       try {
         const { data: s } = await api.get<SyncSchedule>('/companies/me/sync-schedule')
         await setSyncSchedule(s)
+      } catch {
+        /* ignora */
+      }
+      try {
+        const { data: appCfg } = await api.get<CompanyAppConfig>('/companies/me/app-config')
+        await setAppConfig(appCfg)
       } catch {
         /* ignora */
       }

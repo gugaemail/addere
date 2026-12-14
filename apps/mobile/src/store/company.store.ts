@@ -1,27 +1,35 @@
 import { create } from 'zustand'
 import * as SecureStore from 'expo-secure-store'
-import type { CompanyFieldConfig, SyncSchedule } from '@addere/types'
+import type { CompanyAppConfig, CompanyFieldConfig, SyncSchedule } from '@addere/types'
 import { DEFAULT_SYNC_SCHEDULE } from '@addere/types'
 import { api } from '../lib/api'
 
 const FIELD_CONFIG_KEY = 'addere_field_config'
 const SYNC_SCHEDULE_KEY = 'addere_sync_schedule'
+// Opções do app por empresa (plano 049). Guardado como veio da API; lido
+// sempre por resolveAppConfig (useAppConfig), nunca cru
+const APP_CONFIG_KEY = 'addere_app_config'
 
 interface CompanyState {
   fieldConfig: CompanyFieldConfig | null
   syncSchedule: SyncSchedule | null
+  appConfig: CompanyAppConfig | null
   setFieldConfig: (cfg: CompanyFieldConfig) => Promise<void>
   clearFieldConfig: () => Promise<void>
   hydrateFieldConfig: () => Promise<void>
   setSyncSchedule: (s: SyncSchedule) => Promise<void>
   clearSyncSchedule: () => Promise<void>
   hydrateSyncSchedule: () => Promise<void>
+  setAppConfig: (cfg: CompanyAppConfig) => Promise<void>
+  clearAppConfig: () => Promise<void>
+  hydrateAppConfig: () => Promise<void>
   refreshFromServer: () => Promise<void>
 }
 
 export const useCompanyStore = create<CompanyState>((set, get) => ({
   fieldConfig: null,
   syncSchedule: null,
+  appConfig: null,
 
   setFieldConfig: async (cfg) => {
     await SecureStore.setItemAsync(FIELD_CONFIG_KEY, JSON.stringify(cfg))
@@ -54,6 +62,28 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
     set({ syncSchedule: raw ? (JSON.parse(raw) as SyncSchedule) : DEFAULT_SYNC_SCHEDULE })
   },
 
+  setAppConfig: async (cfg) => {
+    await SecureStore.setItemAsync(APP_CONFIG_KEY, JSON.stringify(cfg))
+    set({ appConfig: cfg })
+  },
+
+  clearAppConfig: async () => {
+    await SecureStore.deleteItemAsync(APP_CONFIG_KEY)
+    set({ appConfig: null })
+  },
+
+  // Sem nada gravado (ou gravado ilegível), fica null: o useAppConfig devolve o
+  // padrão, que é o comportamento de antes da opção existir
+  hydrateAppConfig: async () => {
+    const raw = await SecureStore.getItemAsync(APP_CONFIG_KEY)
+    if (!raw) return
+    try {
+      set({ appConfig: JSON.parse(raw) as CompanyAppConfig })
+    } catch {
+      // ignora: vale o padrão
+    }
+  },
+
   /**
    * Rebusca as configs da empresa no servidor, no boot da sessão já restaurada.
    *
@@ -78,6 +108,12 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       await get().setSyncSchedule(data)
     } catch {
       // mantém o hidratado
+    }
+    try {
+      const { data } = await api.get<CompanyAppConfig>('/companies/me/app-config')
+      await get().setAppConfig(data)
+    } catch {
+      // mantém o hidratado (API antiga sem a rota: 404, vale o padrão)
     }
   },
 }))

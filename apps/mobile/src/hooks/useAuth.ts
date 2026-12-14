@@ -6,7 +6,13 @@ import * as LocalAuthentication from 'expo-local-authentication'
 import { useAuthStore, REFRESH_TOKEN_KEY } from '../store/auth.store'
 import { useCompanyStore } from '../store/company.store'
 import { api } from '../lib/api'
-import type { LoginRequest, LoginResponse, CompanyFieldConfig, SyncSchedule } from '@addere/types'
+import type {
+  CompanyAppConfig,
+  CompanyFieldConfig,
+  LoginRequest,
+  LoginResponse,
+  SyncSchedule,
+} from '@addere/types'
 
 export const BIOMETRIC_KEY = 'addere_biometric_enabled'
 
@@ -15,6 +21,7 @@ export function useLogin() {
   const setAuth = useAuthStore((s) => s.setAuth)
   const setFieldConfig = useCompanyStore((s) => s.setFieldConfig)
   const setSyncSchedule = useCompanyStore((s) => s.setSyncSchedule)
+  const setAppConfig = useCompanyStore((s) => s.setAppConfig)
 
   return useMutation({
     mutationFn: async (input: LoginRequest) => {
@@ -33,6 +40,10 @@ export function useLogin() {
       api
         .get<SyncSchedule>('/companies/me/sync-schedule')
         .then(({ data: s }) => setSyncSchedule(s))
+        .catch(() => {})
+      api
+        .get<CompanyAppConfig>('/companies/me/app-config')
+        .then(({ data: cfg }) => setAppConfig(cfg))
         .catch(() => {})
 
       // Oferecer biometria na primeira vez após login
@@ -63,6 +74,7 @@ export function useLogout() {
   const clearAuth = useAuthStore((s) => s.clearAuth)
   const clearFieldConfig = useCompanyStore((s) => s.clearFieldConfig)
   const clearSyncSchedule = useCompanyStore((s) => s.clearSyncSchedule)
+  const clearAppConfig = useCompanyStore((s) => s.clearAppConfig)
 
   return useMutation({
     mutationFn: async () => {
@@ -71,7 +83,7 @@ export function useLogout() {
       // protegido por hardware-encryption + biometria do dispositivo.
     },
     onSettled: async () => {
-      await Promise.all([clearAuth(), clearFieldConfig(), clearSyncSchedule()])
+      await Promise.all([clearAuth(), clearFieldConfig(), clearSyncSchedule(), clearAppConfig()])
       queryClient.clear()
     },
   })

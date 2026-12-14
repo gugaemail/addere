@@ -41,6 +41,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   const { accessToken, user, hydrated, hydrate, companyBlocked } = useAuthStore()
   const hydrateFieldConfig = useCompanyStore((s) => s.hydrateFieldConfig)
   const hydrateSyncSchedule = useCompanyStore((s) => s.hydrateSyncSchedule)
+  const hydrateAppConfig = useCompanyStore((s) => s.hydrateAppConfig)
   const refreshCompanyConfig = useCompanyStore((s) => s.refreshFromServer)
 
   // Biometric gate: checked once per app lifecycle
@@ -57,6 +58,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
     hydrate()
     hydrateFieldConfig()
     hydrateSyncSchedule()
+    hydrateAppConfig()
   }, [])
 
   useEffect(() => {
