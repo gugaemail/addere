@@ -179,6 +179,13 @@ describe('sql-guard', () => {
     }
   })
 
+  it('vendas: as três referências trazem o preço unitário (plano 050)', () => {
+    const units = QUERY_CONTRACTS.SALES.referenceSql.map(
+      (ref) => /(\w+) AS preco_unit/.exec(ref.sql)?.[1]
+    )
+    expect(units).toEqual(['D2_PRCVEN', 'D2_PRCVEN', 'C6_PRCVEN'])
+  })
+
   it('clientes: as referências aceitam a filial em branco (SA1 compartilhada)', () => {
     // Cadastro compartilhado no Protheus grava A1_FILIAL em branco; só com
     // {{FILIAL}} a prévia voltava sem nenhuma linha (Rava, 28/10/2026)

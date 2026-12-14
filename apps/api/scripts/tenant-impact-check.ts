@@ -27,6 +27,8 @@ import {
   isLastDayOfMonthSaoPaulo,
   isSuspiciousUnitPrice,
   maxRowsInMetadata,
+  salesHasUnitPrice,
+  salesValueExpression,
   saoPauloHour,
   urlHostOnly,
 } from '../src/modules/ops/impact-check'
@@ -620,6 +622,43 @@ async function section049(company: CompanyRow): Promise<Report> {
   }
 }
 
+// 050: o que falta para o último preço faturado ter dado. Mostra só o trecho
+// do `valor` da consulta de vendas (não a consulta inteira): é a prova de que o
+// valor gravado hoje não é o preço unitário
+async function section050(company: CompanyRow): Promise<Report> {
+  const { lastPrice } = resolveAppConfig(company.appConfig)
+  const query = await prisma.intelQuery.findFirst({
+    where: { companyId: company.id, name: 'SALES', published: true },
+    orderBy: { version: 'desc' },
+    select: { sql: true, version: true },
+  })
+  const since = daysAgo(365)
+  const [notes, withPrice] = await Promise.all([
+    prisma.salesItem.count({ where: { companyId: company.id, date: { gte: since } } }),
+    prisma.salesItem.count({
+      where: { companyId: company.id, date: { gte: since }, unitPrice: { not: null } },
+    }),
+  ])
+  const expression = query ? salesValueExpression(query.sql) : null
+  const shown = expression && expression.length > 80 ? `${expression.slice(0, 77)}...` : expression
+  const priceHidden = hiddenFields(company.fieldConfig).includes('orderItem.unitPrice')
+  const lines = [
+    `último preço ${lastPrice.enabled ? 'ligado' : 'desligado'} (notas dos últimos ${lastPrice.maxAgeDays} dias)`,
+    `Inteligência ${company.intelligenceEnabled ? 'ligada' : 'desligada'}`,
+    query
+      ? `consulta de vendas publicada (v${query.version}): valor = ${shown ?? '?'}; ` +
+        `${salesHasUnitPrice(query.sql) ? 'traz' : 'não traz'} preco_unit`
+      : 'consulta de vendas não publicada',
+    `notas em 365 dias: ${notes} item(ns), ${withPrice} com preço unitário`,
+    `preço unitário ${priceHidden ? 'oculto' : 'visível'} no app`,
+  ]
+  const problems = [
+    !company.intelligenceEnabled ? 'sem Inteligência não há notas sincronizadas' : null,
+    priceHidden ? 'com o preço oculto a função não aparece' : null,
+  ].filter((x): x is string => x !== null)
+  return { lines, attention: problems.length > 0 ? problems.join('; ') : undefined }
+}
+
 const SECTIONS: Record<string, Section> = {
   '021': { title: 'Preço unitário corrompido', perCompany: section021 },
   '022': { title: 'Pedido da noite no último dia do mês', perCompany: section022 },
@@ -641,6 +680,7 @@ const SECTIONS: Record<string, Section> = {
   '036': { title: 'Volume perto do corte de 500 do app', perCompany: section036 },
   '043': { title: 'Inteligência e modelo do agente', perCompany: section043 },
   '049': { title: 'Seletores do pedido com busca', perCompany: section049 },
+  '050': { title: 'Último preço faturado por cliente', perCompany: section050 },
 }
 
 // ─── Execução ────────────────────────────────────────────────────────────────
