@@ -3,6 +3,8 @@ import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { companiesKeys } from './useCompanies'
 import type {
+  CompanyAppConfig,
+  CompanyAppConfigPatch,
   CompanyDetail,
   CompanyFieldConfig,
   CompanyOrder,
@@ -98,6 +100,15 @@ export function useCompanyFieldConfig(id: string) {
   })
 }
 
+// Opções do app por empresa (plano 049): a API já devolve resolvido
+export function useCompanyAppConfig(id: string) {
+  return useQuery({
+    queryKey: companiesKeys.entity(id, 'app-config'),
+    queryFn: () => api.get<CompanyAppConfig>(`/companies/${id}/app-config`).then((r) => r.data),
+    enabled: !!id,
+  })
+}
+
 export function useCompanySyncSchedule(id: string) {
   return useQuery({
     queryKey: companiesKeys.entity(id, 'sync-schedule'),
@@ -179,6 +190,21 @@ export function useSaveFieldConfig(companyId: string) {
     },
     onError: (err) =>
       toast.error(getApiErrorMessage(err, 'Erro ao salvar configuração de campos.')),
+  })
+}
+
+// PATCH parcial: a API grava o merge com o que já está salvo
+export function useSaveAppConfig(companyId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (patch: CompanyAppConfigPatch) =>
+      api.patch<CompanyAppConfig>(`/companies/${companyId}/app-config`, patch).then((r) => r.data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: companiesKeys.entity(companyId, 'app-config') })
+      toast.success('Configuração do aplicativo salva!')
+    },
+    onError: (err) =>
+      toast.error(getApiErrorMessage(err, 'Erro ao salvar a configuração do aplicativo.')),
   })
 }
 

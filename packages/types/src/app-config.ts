@@ -18,6 +18,11 @@ export interface CompanyAppConfig {
   }
 }
 
+/** Corpo do PATCH /companies/:id/app-config: cada grupo parcial; o que não vier fica como está */
+export type CompanyAppConfigPatch = {
+  [K in keyof CompanyAppConfig]?: Partial<CompanyAppConfig[K]>
+}
+
 export const DEFAULT_APP_CONFIG: CompanyAppConfig = {
   pickers: { paymentTerms: 'LIST', carrier: 'LIST' },
 }
