@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
 import { Switch } from '@/components/ui/Switch'
 import { FormField, FormSelect } from '@/components/ui/FormField'
+import { SAO_PAULO_TZ } from '@addere/types'
 
 export const RETENTION_MIN_DAYS = 30
 export const RETENTION_MAX_DAYS = 3650
@@ -222,6 +223,7 @@ export function IntelConfigForm({ companyIdOverride, apiSqlConfigured = true }: 
           <p className="mt-2 text-xs font-medium text-success">
             Aceite registrado em{' '}
             {new Date(lgpdAccepted).toLocaleString('pt-BR', {
+              timeZone: SAO_PAULO_TZ,
               dateStyle: 'short',
               timeStyle: 'short',
             })}

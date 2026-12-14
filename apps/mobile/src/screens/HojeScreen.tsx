@@ -19,6 +19,7 @@ import { useAuthStore } from '../store/auth.store'
 import { useFeedback, useHome, usePlan } from '../hooks/useIntel'
 import { chooseRouteApp } from '../services/mapChooser'
 import { routeStops, goalCardModel, planFallbackLine } from '../utils/intelText'
+import { sameSaoPauloDay } from '../utils/calendar'
 import { Card } from '../components/ui/Card'
 import { SyncPill } from '../components/intel/SyncPill'
 import { FreshnessFooter } from '../components/intel/FreshnessFooter'
@@ -42,11 +43,12 @@ export function HojeScreen() {
   const { data: plan } = usePlan()
   const feedback = useFeedback()
 
-  // 👍/👎 do plano — no máximo 1× por dia (guarda em AsyncStorage)
+  // 👍/👎 do plano — no máximo 1× por dia de São Paulo (guarda o instante ISO
+  // em AsyncStorage; os valores antigos continuam válidos)
   const [feedbackGiven, setFeedbackGiven] = useState(true)
   useEffect(() => {
     AsyncStorage.getItem(PLAN_FEEDBACK_KEY).then((at) => {
-      setFeedbackGiven(at ? at.slice(0, 10) === new Date().toISOString().slice(0, 10) : false)
+      setFeedbackGiven(at ? sameSaoPauloDay(at) : false)
     })
   }, [])
   const sendPlanFeedback = useCallback(

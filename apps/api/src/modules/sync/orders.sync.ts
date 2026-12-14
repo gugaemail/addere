@@ -1,9 +1,10 @@
 import { prisma } from '@addere/db'
 import { protheusPost } from './protheus.client'
-import { notFound, unprocessable, badGateway } from '../../lib/errors'
+import { AppError, notFound, unprocessable, badGateway } from '../../lib/errors'
 import { logProtheusCall } from './protheus-logger'
 import { getCredentials, toStr } from './utils'
 import { buildOrderPayload } from './order-payload'
+import { ownerWhere } from '../orders/orders.service'
 
 const orderSyncInclude = {
   branch: true,
@@ -28,16 +29,56 @@ export async function previewOrderPayload(orderId: string, companyId: string) {
   return buildOrderPayload(order)
 }
 
-export async function syncOrderToProtheus(orderId: string, companyId: string) {
+// Textos do protheusStatus do pedido que ficou SYNCED sem número: é o sinal de
+// "precisa de gente" — o admin confere no Protheus pelo C5_XIDPED e libera o
+// reenvio no painel (plano 025)
+export const UNCONFIRMED_SEND_STATUS = 'Enviado sem confirmação do Protheus'
+export const NUMBER_MISSING_STATUS = 'Gravado no Protheus sem número retornado'
+const SAVE_NUMBER_ATTEMPTS = 3
+
+/**
+ * O POST saiu e a resposta não voltou: o pedido PODE ter sido gravado no ERP,
+ * e reenviar duplicaria (plano 025). É o timeout do postJson e a conexão
+ * derrubada no meio (protheus.client.ts). Sem `response` e com outra causa —
+ * DNS, conexão recusada, URL recusada, falha no token — o pedido com certeza
+ * não chegou ao Protheus, e a falha não é ambígua.
+ */
+export function isAmbiguousSendFailure(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const e = err as { response?: unknown; message?: unknown; code?: unknown }
+  if (e.response) return false
+  const message = typeof e.message === 'string' ? e.message : ''
+  if (message.startsWith('Timeout de ')) return true
+  if (message.startsWith('Protheus encerrou a conexão sem responder')) return true
+  return e.code === 'ECONNRESET' || e.code === 'EPIPE'
+}
+
+/**
+ * `owners` é o recorte de leitura de quem pede (orderOwnerIds; `null` = a
+ * empresa inteira): o gerente envia os pedidos da equipe, o vendedor só os
+ * dele (plano 024). Pedido fora do recorte é 404.
+ *
+ * Três zonas (plano 025): (a) até o POST, a falha devolve o pedido a PENDING,
+ * salvo a ambígua, que o deixa SYNCED sem número; (b) "Retorno" diferente de
+ * 100 devolve a PENDING; (c) depois do "Retorno 100" nada reverte — o pedido
+ * está no ERP.
+ */
+export async function syncOrderToProtheus(
+  orderId: string,
+  companyId: string,
+  owners: string[] | null
+) {
   // Atomic claim: garante que apenas uma requisição concorrente processa o pedido.
   // updateMany retorna count=0 se o pedido não estiver em PENDING, evitando race condition.
   const claimed = await prisma.order.updateMany({
-    where: { id: orderId, companyId, status: 'PENDING' },
+    where: { id: orderId, companyId, status: 'PENDING', ...ownerWhere(owners) },
     data: { status: 'SYNCED' },
   })
 
   if (claimed.count === 0) {
-    const exists = await prisma.order.findFirst({ where: { id: orderId, companyId } })
+    const exists = await prisma.order.findFirst({
+      where: { id: orderId, companyId, ...ownerWhere(owners) },
+    })
     throw exists
       ? unprocessable('Apenas pedidos com status PENDING podem ser sincronizados')
       : notFound('Pedido não encontrado')
@@ -49,10 +90,18 @@ export async function syncOrderToProtheus(orderId: string, companyId: string) {
     prisma.company.findUniqueOrThrow({ where: { id: companyId } }),
   ])
 
-  // Reverte o lock em caso de qualquer falha após o claim
+  // Só volta a PENDING o que ainda está no nosso claim: nunca um pedido
+  // cancelado no meio do envio, nem um que já recebeu número (plano 025)
+  const stillClaimed = { id: orderId, status: 'SYNCED' as const, protheusOrderId: null }
   const revertToPending = () =>
-    prisma.order.update({ where: { id: orderId }, data: { status: 'PENDING' } })
+    prisma.order.updateMany({ where: stillClaimed, data: { status: 'PENDING' } })
+  // O pedido que pode estar no ERP fica SYNCED sem número, com o motivo
+  const markForReview = (protheusStatus: string) =>
+    prisma.order.updateMany({ where: stillClaimed, data: { protheusStatus } })
 
+  // (a) Antes do POST e o POST
+  let rawResponse: unknown
+  let ms: number
   try {
     if (!company.apiPedido) throw unprocessable('URL apiPedido não configurada')
 
@@ -60,42 +109,11 @@ export async function syncOrderToProtheus(orderId: string, companyId: string) {
     const payload = buildOrderPayload(order)
 
     const t0 = Date.now()
-    const rawResponse = await protheusPost(companyId, company.apiPedido, payload, creds)
-    const ms = Date.now() - t0
-
-    // Protheus retorna array: [{ "Retorno": "100", "Mensagem": "...", "Pedido": "012283" }]
-    const responseArray = Array.isArray(rawResponse)
-      ? (rawResponse as Record<string, unknown>[])
-      : [rawResponse as Record<string, unknown>]
-    const first = responseArray[0] ?? {}
-    const retorno = toStr(first['Retorno'])
-
-    if (retorno !== '100') {
-      throw badGateway(toStr(first['Mensagem']) || 'Erro ao gravar pedido no Protheus')
-    }
-
-    const protheusOrderId = toStr(first['Pedido']) || null
-    if (!protheusOrderId)
-      throw badGateway('Pedido gravado no Protheus mas número do pedido não foi retornado')
-
-    await prisma.order.update({
-      where: { id: orderId },
-      data: { protheusOrderId, syncedAt: new Date() },
-    })
-
-    await logProtheusCall({
-      companyId,
-      operation: 'syncOrder',
-      endpointKey: 'apiPedido',
-      success: true,
-      durationMs: ms,
-      recordsSynced: 1,
-      metadata: { orderId, protheusOrderId },
-    })
-
-    return { protheusOrderId, mensagem: toStr(first['Mensagem']) }
+    rawResponse = await protheusPost(companyId, company.apiPedido, payload, creds)
+    ms = Date.now() - t0
   } catch (err) {
     const e = err as { response?: { status?: number; data?: unknown }; message?: string }
+    const ambiguous = isAmbiguousSendFailure(err)
     await logProtheusCall({
       companyId,
       operation: 'syncOrder',
@@ -104,17 +122,105 @@ export async function syncOrderToProtheus(orderId: string, companyId: string) {
       httpStatus: e.response?.status,
       errorMessage: e.message,
       // Resposta do ERP fica só no log interno — nunca em stdout nem em resposta HTTP
-      metadata: { orderId, protheusResponse: e.response?.data ?? null },
+      metadata: ambiguous
+        ? { orderId, ambiguous: true }
+        : { orderId, protheusResponse: e.response?.data ?? null },
     })
+    if (ambiguous) {
+      // Não reverte: reenviar um pedido que o Protheus pode ter gravado duplica
+      await markForReview(UNCONFIRMED_SEND_STATUS)
+      throw new AppError(
+        504,
+        'O Protheus não respondeu a tempo. O pedido pode ter sido gravado: não reenvie — peça ao administrador para conferir no Protheus.'
+      )
+    }
     await revertToPending()
     throw err
   }
+
+  // Protheus retorna array: [{ "Retorno": "100", "Mensagem": "...", "Pedido": "012283" }]
+  const responseArray = Array.isArray(rawResponse)
+    ? (rawResponse as Record<string, unknown>[])
+    : [rawResponse as Record<string, unknown>]
+  const first = responseArray[0] ?? {}
+  const retorno = toStr(first['Retorno'])
+  const mensagem = toStr(first['Mensagem'])
+
+  // (b) Recusa do Protheus: o pedido não foi gravado, volta a PENDING
+  if (retorno !== '100') {
+    const refused = badGateway(mensagem || 'Erro ao gravar pedido no Protheus')
+    await logProtheusCall({
+      companyId,
+      operation: 'syncOrder',
+      endpointKey: 'apiPedido',
+      success: false,
+      durationMs: ms,
+      errorMessage: refused.message,
+      metadata: { orderId, protheusResponse: null },
+    })
+    await revertToPending()
+    throw refused
+  }
+
+  // (c) "Retorno 100": o pedido está no ERP. Daqui para baixo nada reverte.
+  const protheusOrderId = toStr(first['Pedido']) || null
+  if (!protheusOrderId) {
+    const message =
+      'O Protheus gravou o pedido mas não devolveu o número: confira no Protheus antes de reenviar.'
+    await logProtheusCall({
+      companyId,
+      operation: 'syncOrder',
+      endpointKey: 'apiPedido',
+      success: false,
+      durationMs: ms,
+      errorMessage: message,
+      metadata: { orderId, numberMissing: true },
+    })
+    await markForReview(NUMBER_MISSING_STATUS)
+    throw badGateway(message)
+  }
+
+  // Grava o número com algumas tentativas; se nenhuma der certo, o número fica
+  // no ProtheusLog e o pedido, SYNCED sem número — nunca de volta a PENDING.
+  // O protheusStatus antigo (de um envio sem confirmação liberado para
+  // reenvio) não vale mais para o pedido confirmado agora.
+  let numberSaved = false
+  for (let attempt = 1; attempt <= SAVE_NUMBER_ATTEMPTS && !numberSaved; attempt++) {
+    try {
+      await prisma.order.update({
+        where: { id: orderId },
+        data: { protheusOrderId, syncedAt: new Date(), protheusStatus: null },
+      })
+      numberSaved = true
+    } catch {
+      // tenta de novo; a última falha fica registrada no log abaixo
+    }
+  }
+
+  await logProtheusCall({
+    companyId,
+    operation: 'syncOrder',
+    endpointKey: 'apiPedido',
+    success: true,
+    durationMs: ms,
+    recordsSynced: 1,
+    metadata: numberSaved
+      ? { orderId, protheusOrderId }
+      : { orderId, protheusOrderId, numberNotSaved: true },
+  })
+
+  return { protheusOrderId, mensagem }
 }
 
-export async function consultOrderStatus(orderId: string, companyId: string) {
+/** `owners`: o mesmo recorte de leitura do envio (plano 024). */
+export async function consultOrderStatus(
+  orderId: string,
+  companyId: string,
+  owners: string[] | null
+) {
   const [order, company] = await Promise.all([
     prisma.order.findFirst({
-      where: { id: orderId, companyId },
+      where: { id: orderId, companyId, ...ownerWhere(owners) },
       include: { branch: true },
     }),
     prisma.company.findUniqueOrThrow({ where: { id: companyId } }),

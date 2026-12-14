@@ -3,15 +3,13 @@
 // apps/api/src/modules/billing/__tests__/billing-rules.test.ts (este pacote não
 // tem script de teste, e o Vitest da API só procura em apps/api/src).
 //
-// A conversão instante → dia civil em São Paulo é uma réplica mínima do
-// ymdSaoPaulo de apps/api/src/modules/intelligence/engine/business-days.ts:
-// @addere/types não pode importar de apps/api (a dependência vai no sentido
-// contrário, e o web e o app também importam daqui). Diferença proposital: o
-// formatador é criado na primeira chamada, não no carregamento do módulo,
-// porque o barrel também é carregado pelo app mobile, que não usa nada daqui.
+// A conversão instante → dia civil em São Paulo vem de ./sao-paulo (plano 037),
+// a função única do "hoje" de São Paulo; o formatador de lá é criado na
+// primeira chamada, porque o barrel também é carregado pelo app mobile.
 
 // Só tipo: some na compilação, então não cria ciclo de módulo com o barrel
 import type { CompanyAccess } from './index'
+import { zonedParts } from './sao-paulo'
 
 // ─── Enums (os mesmos valores dos enums do Prisma) ──────────────────────────
 
@@ -26,16 +24,8 @@ export type ContractTermsOrigin = 'CONTRACT' | 'AMENDMENT' | 'LICENSE_REQUEST'
 // Competência e vencimento são @db.Date: meia-noite UTC do dia civil em
 // America/Sao_Paulo, a mesma convenção de VisitPlan.date.
 
-let spFormatter: Intl.DateTimeFormat | null = null
-
 function civilDateInSaoPaulo(date: Date): { year: number; month: number; day: number } {
-  spFormatter ??= new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  })
-  const [year, month, day] = spFormatter.format(date).split('-').map(Number)
+  const { year, month, day } = zonedParts(date)
   return { year, month, day }
 }
 
@@ -497,6 +487,8 @@ export type BillingErrorCode =
   | 'DESIGNATED_ADMIN_REQUIRED'
   | 'DESIGNATED_ADMIN_INVALID'
   | 'NOT_DESIGNATED_ADMIN'
+  // Plano 023: guarda das rotas /billing/me, com o papel lido do banco
+  | 'NOT_COMPANY_ADMIN'
   | 'CONTRACT_FIELDS_MISSING'
   | 'DOCUMENT_ALREADY_SENT'
   | 'DOCUMENT_NOT_PENDING'

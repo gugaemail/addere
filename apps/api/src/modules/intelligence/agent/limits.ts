@@ -2,22 +2,15 @@
 // mensal da empresa. Os dois só valem para quem vai ao modelo — o cache não
 // custa nada, e o eval é teste da Addere (mas o custo dele entra no mês).
 import { prisma } from '@addere/db'
-import type { LlmBudgetDto } from '@addere/types'
+import { saoPauloDayStart, type LlmBudgetDto } from '@addere/types'
 import { env } from '../../../lib/env'
 import { captureError } from '../../../lib/sentry'
 import { sendLlmBudgetAlert, type BudgetAlertLevel } from '../../billing/llm-budget-alert'
 import { budgetDto, budgetUsedPct, companyMonthUsage } from '../../billing/llm-usage.service'
 
-const SP_DAY = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Sao_Paulo',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
-
 /** Meia-noite de hoje em São Paulo — o teto do vendedor zera aí, não às 21h (UTC) */
 export function spDayStart(now: Date): Date {
-  return new Date(`${SP_DAY.format(now)}T00:00:00-03:00`)
+  return saoPauloDayStart(now)
 }
 
 /** Modelo e orçamento da empresa: o que a geração precisa saber antes de ir ao modelo */
@@ -73,6 +66,9 @@ export async function vendorDailyCap(companyId: string, vendorCode: string): Pro
 // O % do orçamento é recalculado no máximo a cada minuto por empresa: soma o
 // mês inteiro e consulta a PTAX, caro demais para cada geração
 const BUDGET_TTL_MS = 60_000
+// Perto do fim do orçamento o minuto de cache deixava passar do limite (plano 028)
+const BUDGET_TTL_NEAR_LIMIT_MS = 5_000
+const BUDGET_NEAR_LIMIT_PCT = 90
 const budgetCache = new Map<string, { at: number; pct: number | null }>()
 // Aviso já tratado neste processo (o dedupeKey no banco garante o "uma vez só")
 const alerted = new Set<string>()
@@ -95,7 +91,11 @@ export async function monthlyBudgetPct(
   if (budget.tokens === null && budget.brl === null) return null
   const key = `${companyId}|${budget.tokens}|${budget.brl}`
   const cached = budgetCache.get(key)
-  if (cached && now.getTime() - cached.at < BUDGET_TTL_MS) return cached.pct
+  const ttl =
+    cached && cached.pct !== null && cached.pct >= BUDGET_NEAR_LIMIT_PCT
+      ? BUDGET_TTL_NEAR_LIMIT_MS
+      : BUDGET_TTL_MS
+  if (cached && now.getTime() - cached.at < ttl) return cached.pct
 
   const usage = await companyMonthUsage(companyId, now)
   const pct = budgetUsedPct(usage, budget)

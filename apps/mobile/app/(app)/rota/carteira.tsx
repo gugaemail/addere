@@ -107,7 +107,8 @@ export default function CarteiraScreen() {
 
   const openFicha = useCallback(
     (item: CustomerSignalListItem) => {
-      const id = customerIdByKey.get(`${item.customerCode}|${item.loja}`)
+      // Id do item da carteira (plano 036); resposta em cache sem ele cai na lista
+      const id = item.customerId ?? customerIdByKey.get(`${item.customerCode}|${item.loja}`)
       if (id) router.push({ pathname: '/clientes/[id]', params: { id } }, { withAnchor: true })
       else router.push('/clientes')
     },

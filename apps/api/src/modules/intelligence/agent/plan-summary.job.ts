@@ -7,6 +7,7 @@
 // app nunca o mostrou, e o motor remonta a semana toda noite.
 import { prisma } from '@addere/db'
 import type { Company, Prisma } from '@prisma/client'
+import { SAO_PAULO_TZ, saoPauloInstant } from '@addere/types'
 import { unprocessable } from '../../../lib/errors'
 import { captureError } from '../../../lib/sentry'
 import { dateToYmdUtc, previousBusinessDay, ymdSaoPaulo, ymdToDate } from '../engine/business-days'
@@ -57,7 +58,7 @@ async function dayContext(company: Company): Promise<DayContext> {
   })
   const lastSyncAt = lastSync?.finishedAt
     ? new Intl.DateTimeFormat('pt-BR', {
-        timeZone: 'America/Sao_Paulo',
+        timeZone: SAO_PAULO_TZ,
         hour: '2-digit',
         minute: '2-digit',
       }).format(lastSync.finishedAt)
@@ -178,9 +179,7 @@ export async function activeVendorCodes(companyId: string, today: string): Promi
       companyId,
       idVendProt: { not: null },
       lastAppSeenAt: {
-        gte: new Date(
-          `${since.slice(0, 4)}-${since.slice(4, 6)}-${since.slice(6, 8)}T00:00:00-03:00`
-        ),
+        gte: saoPauloInstant(`${since.slice(0, 4)}-${since.slice(4, 6)}-${since.slice(6, 8)}`),
       },
     },
     select: { idVendProt: true },

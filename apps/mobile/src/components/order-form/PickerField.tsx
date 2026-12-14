@@ -1,17 +1,24 @@
 import { useState } from 'react'
 import { View, Text, TouchableOpacity } from 'react-native'
 import { ChevronDown, ChevronUp } from 'lucide-react-native'
+import type { PickerMode } from '@addere/types'
 import { colors } from '../../theme/colors'
+import { PickerSearchSheet } from './PickerSearchSheet'
 import { orderFormStyles as s } from './styles'
 
 interface PickerItem {
   id: string
   nome: string
+  /** Código Protheus: aparece na folha de busca e também é buscado */
+  code?: string | null
 }
 
 // Seletor dropdown simples usado para transportadora e condição de pagamento.
 // Antes duplicado identicamente no wizard de novo pedido e na tela de edição.
 // `error` exibe borda vermelha + mensagem inline (mesmo visual do Input).
+// `mode` (plano 049, escolhido por empresa no painel): LIST é a lista em linha
+// de sempre; SEARCH abre uma folha com campo de busca. O `disabled` é igual
+// nos dois modos.
 export function PickerField({
   label,
   selected,
@@ -20,6 +27,7 @@ export function PickerField({
   loading,
   disabled,
   error,
+  mode = 'LIST',
 }: {
   label: string
   selected: PickerItem | null
@@ -28,8 +36,10 @@ export function PickerField({
   loading?: boolean
   disabled?: boolean
   error?: string
+  mode?: PickerMode
 }) {
   const [open, setOpen] = useState(false)
+  const searchMode = mode === 'SEARCH'
 
   if (disabled) {
     return (
@@ -61,14 +71,24 @@ export function PickerField({
               ? selected.nome
               : `Selecionar ${label.toLowerCase().replace(' *', '')}...`}
         </Text>
-        {open ? (
+        {open && !searchMode ? (
           <ChevronUp size={16} color={colors.neutral.textSub} strokeWidth={1.5} />
         ) : (
           <ChevronDown size={16} color={colors.neutral.textSub} strokeWidth={1.5} />
         )}
       </TouchableOpacity>
       {error && <Text style={s.fieldError}>{error}</Text>}
-      {open && (
+      {searchMode && (
+        <PickerSearchSheet
+          visible={open}
+          title={label.replace(' *', '')}
+          items={items}
+          selectedId={selected?.id ?? null}
+          onSelect={onSelect}
+          onClose={() => setOpen(false)}
+        />
+      )}
+      {open && !searchMode && (
         <View style={s.pickerList}>
           <TouchableOpacity
             style={s.pickerItem}

@@ -246,9 +246,25 @@ describe('generateWithGuardrails', () => {
       _sum: { inputTokens: 900_000, outputTokens: 0, cacheCreationTokens: 0 },
     })
     completeMock.mockResolvedValue(okCompletion('C1 compra a cada 28 dias.'))
-    const result = await generateWithGuardrails({ ...baseInput(), vendorCode: 'eval' })
+    const result = await generateWithGuardrails({
+      ...baseInput(),
+      vendorCode: 'eval',
+      evalRun: true,
+    })
     expect(result.source).toBe('llm')
     expect(prismaMock.intelLlmCall.aggregate).not.toHaveBeenCalled()
+  })
+
+  // Plano 028: a isenção é a flag, não o código — um ADMIN gravava 'eval' no
+  // código Protheus de um vendedor e ele saía do teto
+  it('vendorCode eval sem a flag evalRun respeita o teto diário', async () => {
+    prismaMock.intelLlmCall.aggregate.mockResolvedValue({
+      _sum: { inputTokens: 900_000, outputTokens: 0, cacheCreationTokens: 0 },
+    })
+    completeMock.mockResolvedValue(okCompletion('C1 compra a cada 28 dias.'))
+    const result = await generateWithGuardrails({ ...baseInput(), vendorCode: 'eval' })
+    expect(result).toMatchObject({ source: 'engine', reason: 'daily_cap' })
+    expect(completeMock).not.toHaveBeenCalled()
   })
 
   it('teto diário soma o dia do vendedor, desde a meia-noite de São Paulo', async () => {
@@ -339,8 +355,21 @@ describe('generateWithGuardrails — orçamento do mês e modelo da empresa', ()
     company({ llmMonthlyTokenBudget: 1 })
     monthUsage(5)
     completeMock.mockResolvedValue(okCompletion('C1 compra a cada 28 dias.'))
-    const result = await generateWithGuardrails({ ...baseInput(), vendorCode: 'eval' })
+    const result = await generateWithGuardrails({
+      ...baseInput(),
+      vendorCode: 'eval',
+      evalRun: true,
+    })
     expect(result.source).toBe('llm')
+  })
+
+  it('vendorCode eval sem a flag evalRun para no orçamento estourado (plano 028)', async () => {
+    company({ llmMonthlyTokenBudget: 1 })
+    monthUsage(5)
+    completeMock.mockResolvedValue(okCompletion('C1 compra a cada 28 dias.'))
+    const result = await generateWithGuardrails({ ...baseInput(), vendorCode: 'eval' })
+    expect(result).toMatchObject({ source: 'engine', reason: 'monthly_budget' })
+    expect(completeMock).not.toHaveBeenCalled()
   })
 
   it('usa o modelo da empresa; o do eval tem prioridade', async () => {

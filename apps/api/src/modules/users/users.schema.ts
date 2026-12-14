@@ -1,10 +1,16 @@
 import { z } from 'zod'
+import { isReservedVendorCode } from '../../lib/vendor-code'
 
 // Perfil de vendedor (E10) — os mesmos campos na criação e na edição. Fora do
 // schema da criação, o Zod descartava o que o formulário mandava e o vendedor
 // nascia sem código Protheus, veículo e gerente.
 const vendorProfileFields = {
-  idVendProt: z.string().max(20).nullable().optional(),
+  idVendProt: z
+    .string()
+    .max(20)
+    .nullable()
+    .optional()
+    .refine((v) => !isReservedVendorCode(v), 'Código de vendedor reservado pelo sistema'),
   visitsPerDay: z.number().int().min(1).max(50).nullable().optional(),
   vehicle: z.enum(['CAR', 'MOTORCYCLE', 'FOOT']).nullable().optional(),
   servedCities: z.array(z.string()).optional(),
@@ -23,7 +29,7 @@ export const createUserSchema = z.object({
   role: z.enum(['ADMIN', 'SALESPERSON']),
   // Apenas SUPERADMIN pode indicar a empresa; demais roles herdam a própria
   companyId: z.string().uuid().optional(),
-  copyPermissionsFromUserId: z.string().optional(),
+  copyPermissionsFromUserId: z.string().uuid().optional(),
   // Perfil "Gerente" do painel = role SALESPERSON + intel.manager (decisão D3:
   // o enum Role não ganha valor novo). A permissão nunca é default do role.
   intelManager: z.boolean().optional(),

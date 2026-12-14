@@ -4,8 +4,9 @@ import bcrypt from 'bcryptjs'
 import { randomUUID } from 'crypto'
 import { Resend } from 'resend'
 import { escapeHtml, renderEmail } from '../../lib/email-layout'
-import { badGateway } from '../../lib/errors'
+import { AppError, badGateway, badRequest } from '../../lib/errors'
 import { captureError } from '../../lib/sentry'
+import { webUrl } from '../../lib/web-url'
 import { RESET_EMAIL_FAILED_MESSAGE, type LoginInput } from './auth.schema'
 
 const REFRESH_TOKEN_EXPIRES_DAYS = 30
@@ -22,7 +23,7 @@ export async function loginUser(input: LoginInput) {
   const passwordToCompare = user?.password ?? DUMMY_HASH
   const passwordValid = await bcrypt.compare(input.password, passwordToCompare)
 
-  if (!user || !passwordValid) throw new Error('Credenciais inválidas')
+  if (!user || !passwordValid) throw new AppError(401, 'Credenciais inválidas')
 
   return user
 }
@@ -44,11 +45,11 @@ export async function rotateRefreshToken(oldToken: string) {
   })
 
   if (!existing || existing.expiresAt < new Date()) {
-    throw new Error('Refresh token inválido ou expirado')
+    throw new AppError(401, 'Refresh token inválido ou expirado')
   }
 
   if (!existing.user.active) {
-    throw new Error('Usuário inativo')
+    throw new AppError(401, 'Usuário inativo')
   }
 
   // Rotação atômica: invalida o token antigo e emite um novo na mesma transação
@@ -72,8 +73,6 @@ export async function revokeRefreshToken(token: string): Promise<void> {
   await prisma.refreshToken.deleteMany({ where: { token } })
 }
 
-// O painel no domínio da Addere (o mesmo fallback do billing-mailer.ts)
-const WEB_URL = env.WEB_URL ?? 'https://admin.addere.com.br'
 const RESET_TOKEN_EXPIRES_HOURS = 1
 
 // Falha no envio vira erro com a mensagem de suporte. O e-mail que não existe
@@ -108,7 +107,7 @@ export async function forgotPassword(email: string): Promise<void> {
   }
 
   const resend = new Resend(env.RESEND_API_KEY)
-  const resetLink = `${WEB_URL}/resetar-senha?token=${token}`
+  const resetLink = webUrl(`/resetar-senha?token=${token}`)
 
   // O resend devolve { data, error } e NÃO lança quando a API recusa o envio
   // (domínio, chave, limite): sem olhar o `error`, a falha passava calada.
@@ -119,6 +118,7 @@ export async function forgotPassword(email: string): Promise<void> {
       to: [user.email],
       subject: 'Redefinição de senha — Addere',
       ...renderEmail({
+        tag: 'Acesso à conta',
         preheader: `Link para redefinir a sua senha do Addere, válido por ${RESET_TOKEN_EXPIRES_HOURS} hora.`,
         heading: 'Redefinição de senha',
         paragraphs: [
@@ -147,7 +147,7 @@ export async function resetPassword(token: string, newPassword: string): Promise
   })
 
   if (!resetToken || resetToken.usedAt || resetToken.expiresAt < new Date()) {
-    throw new Error('Token inválido ou expirado')
+    throw badRequest('Token inválido ou expirado')
   }
 
   const hashedPassword = await bcrypt.hash(newPassword, 12)

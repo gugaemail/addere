@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { addDaysToYmd, saoPauloYmd } from '@addere/types'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -46,9 +47,10 @@ export function CreatePilotModal({ onClose, onCreated }: Props) {
     formState: { errors },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
+    // Dia de São Paulo: em UTC, depois das 21h o início sugerido era amanhã (plano 037)
     defaultValues: {
-      startDate: new Date().toISOString().slice(0, 10),
-      endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      startDate: saoPauloYmd(),
+      endDate: addDaysToYmd(saoPauloYmd(), 30),
     },
   })
 

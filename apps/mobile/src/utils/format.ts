@@ -13,6 +13,37 @@ export function fmtQtd(value: string | number): string {
     : n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 3 })
 }
 
+// Lê número digitado num campo (pt-BR ou ponto). Plano 021.
+// Com vírgula: pontos são milhar e saem; a vírgula vira o decimal.
+// Só com ponto (um só): é o decimal ("1.5" = 1,5; teclado de alguns Androids).
+// Mais de um ponto sem vírgula, letras ou vazio: null (quem chama mantém o valor).
+export function parseDecimalBR(raw: string): number | null {
+  const text = raw.trim()
+  let normalized: string
+  if (text.includes(',')) {
+    const [intPart, fracPart, ...rest] = text.split(',')
+    // Mais de uma vírgula, ou ponto depois da vírgula, não é número
+    if (rest.length > 0 || fracPart.includes('.')) return null
+    normalized = `${intPart.replace(/\./g, '')}.${fracPart}`
+  } else {
+    if ((text.match(/\./g) ?? []).length > 1) return null
+    normalized = text
+  }
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(normalized)) return null
+  return Number(normalized)
+}
+
+// Valor para o campo editável: sem separador de milhar, vírgula decimal.
+// Ex.: formatDecimalInput(1234.5, 2) === '1234,50'; formatDecimalInput(1000, 0, 3) === '1000'
+// Sem `maxDigits`, vale o padrão do Intl (o maior entre `minDigits` e 3).
+export function formatDecimalInput(value: number, minDigits: number, maxDigits?: number): string {
+  return value.toLocaleString('pt-BR', {
+    useGrouping: false,
+    minimumFractionDigits: minDigits,
+    maximumFractionDigits: maxDigits ?? Math.max(minDigits, 3),
+  })
+}
+
 // Data (dd/mm/aaaa) a partir de ISO string
 export function fmtData(iso: string): string {
   return new Date(iso).toLocaleDateString('pt-BR')

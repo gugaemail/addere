@@ -51,7 +51,12 @@ export function requireCompanyAdmin() {
     await authenticate(request, reply)
     if (reply.sent) return
     if (request.user.role !== 'ADMIN' || !request.user.companyId) {
-      return reply.status(403).send({ message: 'Acesso restrito ao administrador da empresa' })
+      // O papel vem do banco (plano 023): o ADMIN rebaixado com a página aberta
+      // cai aqui, e o código diz ao painel para reler o /auth/me
+      return reply.status(403).send({
+        message: 'Acesso restrito ao administrador da empresa',
+        code: 'NOT_COMPANY_ADMIN',
+      })
     }
   }
 }

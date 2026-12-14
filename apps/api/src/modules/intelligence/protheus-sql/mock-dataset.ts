@@ -223,6 +223,7 @@ export function generateMockDataset(companyId: string, referenceDate: Date): Moc
           produto_desc: product.produto_desc,
           quantidade: qty,
           valor: Math.round(qty * Number(product.preco_tabela) * 100) / 100,
+          preco_unit: Number(product.preco_tabela),
           grupo_produto: product.grupo,
         })
       }

@@ -10,6 +10,10 @@ const envSchema = z.object({
   PORT: z.string().default('3333'),
   // Uma ou mais origens extras permitidas no CORS, separadas por vírgula
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
+  // Navegador (requisição com Origin) não recebe o refresh token no corpo do
+  // login/refresh, só no cookie httpOnly (plano 044). Liga só depois da
+  // observação de 48 h do plano.
+  AUTH_HIDE_REFRESH_FROM_BROWSER: z.enum(['true', 'false']).default('false'),
   UPLOAD_DIR: z.string().default('uploads'),
   RESEND_API_KEY: z.string().optional(),
   // Camada de Inteligência: 'mock' usa o gerador sintético (dev/smoke sem Protheus)
@@ -22,6 +26,9 @@ const envSchema = z.object({
   // Teto diário das gerações sem vendedor (perdas da equipe toda, chave '*');
   // o de cada vendedor fica no cadastro do usuário (users.llmDailyTokenCap)
   INTEL_LLM_DAILY_TOKEN_CAP: z.coerce.number().int().positive().default(100_000),
+  // Self-check cobra exatidão de inteiros abaixo de mil (dias, contagens,
+  // posições) — plano 043. Nasce desligada; liga depois do eval com e sem ela.
+  INTEL_SELFCHECK_STRICT_INTEGERS: z.enum(['true', 'false']).default('false'),
   // Geocodificação (E15-F1, decisão D14a) — Nominatim agora; Google via stub
   INTEL_GEOCODER: z.enum(['nominatim', 'google', 'mock']).default('nominatim'),
   GOOGLE_GEOCODING_API_KEY: z.string().optional(),
@@ -38,6 +45,9 @@ const envSchema = z.object({
   // manda lembretes. Desligado por padrão. Em produção, só liga depois do
   // primeiro contrato aceito; no staging, só de propósito, para teste.
   BILLING_JOBS_ENABLED: z.enum(['true', 'false']).default('false'),
+  // Relatório semanal do piloto (plano 040): segunda-feira, a partir das 05:00
+  // de São Paulo, para os ADMIN das empresas com piloto ACTIVE. Desligado por padrão.
+  PILOT_WEEKLY_REPORT_ENABLED: z.enum(['true', 'false']).default('false'),
 })
 
 export type Env = z.infer<typeof envSchema>

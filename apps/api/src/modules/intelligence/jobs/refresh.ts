@@ -5,7 +5,7 @@ import { prisma } from '@addere/db'
 import { unprocessable } from '../../../lib/errors'
 import { publishedContracts, syncContract } from '../sync/contract-sync.service'
 import { captureGoals } from '../sync/goals.service'
-import { updateRunMetadata } from './run-job'
+import { extendLock, LOCK_MINUTES, updateRunMetadata } from './run-job'
 
 export async function refreshHandler(companyId: string, runId: string): Promise<void> {
   const company = await prisma.company.findUnique({ where: { id: companyId } })
@@ -32,6 +32,8 @@ export async function refreshHandler(companyId: string, runId: string): Promise<
       errors.push(`${name}: ${message}`)
     }
     await updateRunMetadata(runId, { steps }).catch(() => undefined)
+    // Batimento (plano 038): renova a trava de 60 min a cada contrato
+    await extendLock(runId, LOCK_MINUTES.REFRESH!).catch(() => undefined)
   }
 
   if (company.apiMetaVend) {

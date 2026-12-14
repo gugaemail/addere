@@ -1,0 +1,17 @@
+# LF no repositório e na pasta de trabalho, em qualquer sistema (plano 046).
+# O Prettier grava LF; com o autocrlf do Windows, a pasta de trabalho ficava
+# com CRLF e o format:check reprovava o repositório inteiro.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.mp4 binary
+*.pdf binary

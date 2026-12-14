@@ -22,6 +22,8 @@ import { Switch } from '@/components/ui/Switch'
 import { useCompanyContext } from '@/contexts/CompanyContext'
 import { needsActiveCompany } from '@/lib/intel-helpers'
 import { SelectCompanyNotice } from '@/components/intel/SelectCompanyNotice'
+import { formatDateTimeBrasilia } from '@/lib/contract-ui'
+import { formatDate } from '@/lib/utils'
 
 interface ParamMeta {
   key: IntelParameterKey
@@ -248,7 +250,7 @@ export default function PremissasPage() {
                   <code>{h.key}</code>
                   {h.segment && ` (${h.segment})`} → <b className="text-[var(--text-primary)]">{String(h.value)}</b> ·{' '}
                   {h.changedByName ?? h.changedBy ?? 'sistema'} em{' '}
-                  {new Date(h.changedAt).toLocaleString('pt-BR')}
+                  {formatDateTimeBrasilia(h.changedAt, true)}
                 </li>
               ))}
             </ul>
@@ -275,7 +277,7 @@ export default function PremissasPage() {
                 meta.hint,
                 isDefault ? 'padrão' : `padrão: ${String(defaultValue)}`,
                 row?.changedBy && !row.isDefault
-                  ? `por ${row.changedByName ?? row.changedBy}${row.updatedAt ? ` em ${new Date(row.updatedAt).toLocaleDateString('pt-BR')}` : ''}`
+                  ? `por ${row.changedByName ?? row.changedBy}${row.updatedAt ? ` em ${formatDate(row.updatedAt)}` : ''}`
                   : null,
               ]
                 .filter(Boolean)

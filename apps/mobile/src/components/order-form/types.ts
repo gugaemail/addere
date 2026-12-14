@@ -1,4 +1,9 @@
-import { productPriceForUf, type OrderItemDetail, type Product } from '@addere/types'
+import {
+  computeItemTotalCents,
+  productPriceForUf,
+  type OrderItemDetail,
+  type Product,
+} from '@addere/types'
 
 // Item do carrinho — modelo único usado pelo wizard de novo pedido
 // e pela tela de edição (antes cada tela tinha um shape próprio).
@@ -68,9 +73,17 @@ export function repriceCart(
   })
 }
 
-// Soma o total do carrinho aplicando desconto percentual por item
+// Mesmo arredondamento do servidor (orders.pricing, plano 021): item a item, em centavos
+export function cartItemSubtotal(i: CartItem): number {
+  return computeItemTotalCents(i.unitPrice, i.quantity, i.discount) / 100
+}
+
+// Soma o total do carrinho com a conta do servidor: o que a tela mostra é o que se grava
 export function cartTotal(cart: CartItem[]): number {
-  return cart.reduce((sum, i) => sum + i.unitPrice * i.quantity * (1 - i.discount / 100), 0)
+  return (
+    cart.reduce((sum, i) => sum + computeItemTotalCents(i.unitPrice, i.quantity, i.discount), 0) /
+    100
+  )
 }
 
 // Converte o carrinho para o payload de criação/atualização de pedido

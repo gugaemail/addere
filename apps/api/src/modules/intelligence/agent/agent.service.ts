@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto'
 import { prisma } from '@addere/db'
 import type { Prisma } from '@prisma/client'
 import { captureError } from '../../../lib/sentry'
+import { RESERVED_VENDOR_CODES } from '../../../lib/vendor-code'
 import { complete, llmAvailable, type LlmUsage } from './client'
 import { validateFactsPayload } from './facts'
 import { companyLlmSettings, monthlyBudgetPct, vendorDailyCap, vendorTokensToday } from './limits'
@@ -36,6 +37,8 @@ export interface GenerateInput<T> {
   validate?: (data: T) => string[]
   /** Só o eval: testa outro modelo sem trocar o da empresa */
   model?: string
+  /** Só o eval (casos congelados, SUPERADMIN/scripts): fora do teto e do orçamento */
+  evalRun?: boolean
 }
 
 export interface GenerateOutput<T> {
@@ -51,8 +54,12 @@ export interface GenerateOutput<T> {
   rejected?: { text: string; violations: string[] }[]
 }
 
-/** Vendedor fictício dos casos de eval — não consome teto nem é barrado pelo orçamento. */
-export const EVAL_VENDOR_CODE = 'eval'
+/**
+ * Vendedor fictício dos casos de eval: separa o custo do eval no relatório. Não
+ * isenta de nada — quem isenta é a flag `evalRun` (plano 028); o código é
+ * reservado e nenhum vendedor de verdade o recebe.
+ */
+export const EVAL_VENDOR_CODE = RESERVED_VENDOR_CODES[0]
 
 /**
  * Hash de tudo o que o modelo recebe. Entra na chave do cache porque o texto
@@ -173,9 +180,10 @@ export async function generateWithGuardrails<T>(
     }
   }
 
-  // Limites de custo — o eval não entra. Teto do vendedor primeiro: é o que
-  // zera amanhã; o orçamento só volta no mês seguinte
-  if (input.vendorCode !== EVAL_VENDOR_CODE) {
+  // Limites de custo — o eval não entra, e a isenção é a flag explícita, nunca
+  // um código de vendedor que o cliente consiga gravar (plano 028). Teto do
+  // vendedor primeiro: é o que zera amanhã; o orçamento só volta no mês seguinte
+  if (input.evalRun !== true) {
     const [used, cap] = await Promise.all([
       vendorTokensToday(input.companyId, input.vendorCode),
       vendorDailyCap(input.companyId, input.vendorCode),

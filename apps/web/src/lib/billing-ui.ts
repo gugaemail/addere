@@ -1,6 +1,7 @@
 // Gestão Addere (plano 013) — rótulos, cores e conversão de dinheiro do painel.
 // Puro e testado em __tests__/billing-ui.test.ts; as telas não têm teste de render.
 import {
+  SAO_PAULO_TZ,
   computeBillingCalendar,
   contractMonthlyTotal,
   resolveCurrentTerms,
@@ -307,7 +308,7 @@ let todayFormatter: Intl.DateTimeFormat | null = null
 /** Dia civil de hoje em São Paulo, 'DD/MM/AAAA' */
 export function todayInSaoPaulo(now: Date): string {
   todayFormatter ??= new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Sao_Paulo',
+    timeZone: SAO_PAULO_TZ,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',

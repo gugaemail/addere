@@ -27,12 +27,20 @@ export async function authenticate(request: FastifyRequest, reply: FastifyReply)
     where: { id: request.user.sub },
     select: {
       active: true,
+      role: true,
+      companyId: true,
       company: { select: { active: true, accessBlockedAt: true, accessBlockReason: true } },
     },
   })
   if (!dbUser?.active) {
     return reply.status(401).send({ message: 'Usuário inativo' })
   }
+
+  // Papel e empresa valem os do banco, não os do JWT (8h): rebaixar ou mover
+  // alguém vale na próxima requisição (plano 023). No banco os dois campos
+  // sempre vêm; `undefined` só aparece em mock de teste que devolve { active }.
+  if (dbUser.role !== undefined) request.user.role = dbUser.role
+  if (dbUser.companyId !== undefined) request.user.companyId = dbUser.companyId
 
   // Bloqueio por rota (plano 017): login, refresh e logout não passam por aqui,
   // e /auth/me, /auth/me/permissions e /billing/me/* são marcados com

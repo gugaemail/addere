@@ -2,36 +2,16 @@
 // `scripts/tenant-impact-check.ts` só orquestra as consultas; o que dá para
 // testar sem banco fica aqui, com tipos checados e testes.
 
-const SP_TIME_ZONE = 'America/Sao_Paulo'
-
-const spHourFormat = new Intl.DateTimeFormat('en-US', {
-  timeZone: SP_TIME_ZONE,
-  hour: 'numeric',
-  hourCycle: 'h23',
-})
-
-const spDateFormat = new Intl.DateTimeFormat('en-US', {
-  timeZone: SP_TIME_ZONE,
-  year: 'numeric',
-  month: 'numeric',
-  day: 'numeric',
-})
-
-function part(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes): number {
-  return Number(parts.find((p) => p.type === type)?.value)
-}
+import { zonedParts } from '@addere/types'
 
 /** Hora 0–23 do instante no fuso de São Paulo */
 export function saoPauloHour(d: Date): number {
-  return part(spHourFormat.formatToParts(d), 'hour') % 24
+  return zonedParts(d).hour
 }
 
 /** O instante cai no último dia do mês, no calendário de São Paulo */
 export function isLastDayOfMonthSaoPaulo(d: Date): boolean {
-  const parts = spDateFormat.formatToParts(d)
-  const year = part(parts, 'year')
-  const month = part(parts, 'month') // 1–12
-  const day = part(parts, 'day')
+  const { year, month, day } = zonedParts(d) // month 1–12
   // Dia 0 do mês seguinte é o último dia deste
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
   return day === lastDay
@@ -119,4 +99,43 @@ export function urlHostOnly(url: string | null): string | null {
   } catch {
     return null
   }
+}
+
+// ─── Consulta de vendas (plano 050) ──────────────────────────────────────────
+
+/**
+ * A expressão que a consulta SALES usa como `valor` (o trecho antes de
+ * `AS valor`, ex.: `D2_VALBRUT`), com os espaços colapsados; null se a
+ * consulta não tem a coluna. Volta até a vírgula ou o SELECT do mesmo nível
+ * de parênteses, para `ROUND(D2_TOTAL, 2) AS valor` sair inteiro.
+ */
+export function salesValueExpression(sql: string): string | null {
+  const match = /\bas\s+valor\b/i.exec(sql)
+  if (!match) return null
+  let depth = 0
+  let start = 0
+  for (let i = match.index - 1; i >= 0; i--) {
+    const ch = sql[i]
+    if (ch === ')') depth++
+    else if (ch === '(') {
+      if (depth === 0) {
+        start = i + 1
+        break
+      }
+      depth--
+    } else if (depth === 0 && ch === ',') {
+      start = i + 1
+      break
+    } else if (depth === 0 && /\bselect$/i.test(sql.slice(0, i + 1))) {
+      start = i + 1
+      break
+    }
+  }
+  const expression = sql.slice(start, match.index).replace(/\s+/g, ' ').trim()
+  return expression || null
+}
+
+/** A consulta SALES traz o preço unitário da nota (`... AS preco_unit`) */
+export function salesHasUnitPrice(sql: string): boolean {
+  return /\bas\s+preco_unit\b/i.test(sql)
 }

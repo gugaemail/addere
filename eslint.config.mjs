@@ -15,6 +15,9 @@ export default tseslint.config(
       // Harness do e2e da Gestão Addere: roda à mão contra Postgres local
       'apps/api/e2e-billing/**',
       'packages/types/dist/**',
+      // Saída de tsc antigo dentro de src (fora do git, .gitignore:26-30)
+      'packages/*/src/**/*.js',
+      'packages/*/src/**/*.d.ts',
       '**/*.config.js',
       '**/*.config.mjs',
       'apps/mobile/babel.config.js',

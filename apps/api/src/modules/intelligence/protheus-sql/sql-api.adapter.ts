@@ -199,6 +199,8 @@ export class ProtheusSqlAdapter implements SqlApiAdapter {
         if (hasNext !== true && pageRows.length < cfg.pageSize) break
         page += 1
       }
+      // Saiu do laço pelo teto de páginas (nenhum break): ainda havia o que ler
+      if (!truncated && page > MAX_PAGES) truncated = true
 
       const ms = Date.now() - t0
       // Metadata sanitizado — nunca linhas/corpo da resposta (LGPD, §2.13)

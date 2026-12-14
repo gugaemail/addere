@@ -109,7 +109,9 @@ execução do 014. O processo de cada uma:
   fica o histórico quando ele entrar.
 - **Fechar o mês:** no dia 1, somar os minutos fora do ar do mês anterior, sem
   as janelas de manutenção comunicadas antes e sem as hipóteses do §9.1.
-  Disponibilidade = 1 − (minutos fora ÷ minutos do mês).
+  Disponibilidade = 1 − (minutos fora ÷ minutos do mês). Usar
+  `docs/billing/disponibilidade/MODELO.md`; o arquivo do mês é o registro que
+  vale se a Empresa questionar o crédito.
 - **Crédito:** abaixo de 99,5 %, crédito = minutos fora ÷ minutos do mês ×
   valor mensal da licença daquele mês. Lançado à mão como item `DISCOUNT`
   "Crédito por indisponibilidade" na fatura da competência seguinte (plano

@@ -1,7 +1,8 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { View, Text, FlatList, StyleSheet, ActivityIndicator, Alert } from 'react-native'
 import { RefreshCw, AlertCircle, Clock, CheckCircle } from 'lucide-react-native'
 import { useSyncQueue } from '../../../src/hooks/useSyncQueue'
+import { useClientes } from '../../../src/hooks/useClientes'
 import { Button, buttonForeground } from '../../../src/components/ui/Button'
 import { Card } from '../../../src/components/ui/Card'
 import { EmptyState } from '../../../src/components/ui/EmptyState'
@@ -34,25 +35,36 @@ const TYPE_LABEL: Record<SyncQueueItem['type'], string> = {
   messageSent: 'Mensagem enviada',
 }
 
-function getItemTitle(item: SyncQueueItem): string {
+// O nome do cliente vem da lista em cache (plano 030); sem ele, o id curto
+function getItemTitle(item: SyncQueueItem, customerName?: string): string {
   const type = TYPE_LABEL[item.type] ?? 'Envio'
   if (item.type !== 'order') return type
+  if (customerName) return `${type} · ${customerName}`
   const p = item.payload as CreateOrderInput | null
   return p?.customerId ? `${type} · Cliente ID: ${p.customerId.slice(0, 8)}...` : type
 }
 
+function orderItemCount(item: SyncQueueItem): number | null {
+  if (item.type !== 'order') return null
+  const items = (item.payload as Partial<CreateOrderInput> | null)?.items
+  return Array.isArray(items) ? items.length : null
+}
+
 function QueueItemCard({
   item,
+  customerName,
   onRetry,
   onDiscard,
 }: {
   item: SyncQueueItem
+  customerName?: string
   onRetry: (id: string) => void
   onDiscard: (item: SyncQueueItem) => void
 }) {
   const color = STATUS_COLOR[item.status]
   const label = STATUS_LABEL[item.status]
   const exhausted = item.status === 'error' && item.attempts >= item.maxAttempts
+  const itemCount = orderItemCount(item)
 
   return (
     <Card>
@@ -72,7 +84,12 @@ function QueueItemCard({
         <Text style={s.date}>{fmtDataHora(item.createdAt)}</Text>
       </View>
 
-      <Text style={s.customer}>{getItemTitle(item)}</Text>
+      <Text style={s.customer}>{getItemTitle(item, customerName)}</Text>
+      {itemCount !== null && (
+        <Text style={s.summary}>
+          {itemCount} {itemCount === 1 ? 'item' : 'itens'}
+        </Text>
+      )}
 
       {item.status === 'error' && (
         <>
@@ -92,8 +109,8 @@ function QueueItemCard({
             >
               Reenviar
             </Button>
-            {/* Pedido nunca é descartado por aqui: só o que o app registra sozinho */}
-            {exhausted && item.type !== 'order' && (
+            {/* Só o que o app parou de tentar; o pedido pede confirmação própria */}
+            {exhausted && (
               <Button
                 testID={`discard-item-${item.id}`}
                 variant="ghostDanger"
@@ -121,6 +138,12 @@ export default function PendentesScreen() {
     discardItem,
     dismissSynced,
   } = useSyncQueue()
+  // Lista completa em cache (a mesma da Rota): dá nome ao pedido na fila
+  const { data: customers } = useClientes()
+  const customerNameById = useMemo(
+    () => new Map((customers ?? []).map((c) => [c.id, c.name])),
+    [customers]
+  )
 
   const syncedItems = queue.filter((item) => item.status === 'synced')
   const activeItems = pendingItems
@@ -129,6 +152,21 @@ export default function PendentesScreen() {
   const exhaustedItems = errorItems.filter((item) => item.attempts >= item.maxAttempts)
 
   function handleDiscard(item: SyncQueueItem) {
+    if (item.type === 'order') {
+      Alert.alert(
+        'Descartar pedido',
+        'Este pedido NÃO foi gravado no servidor e vai sumir deste aparelho. Anote os itens antes, se for refazer.',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          {
+            text: 'Descartar pedido',
+            style: 'destructive',
+            onPress: () => discardItem(item.id),
+          },
+        ]
+      )
+      return
+    }
     Alert.alert(
       'Descartar envio',
       `${TYPE_LABEL[item.type] ?? 'Envio'} não será mais enviado. Pedidos não são afetados.`,
@@ -179,7 +217,18 @@ export default function PendentesScreen() {
         keyExtractor={(item) => item.id}
         renderItem={({ item, index }) => (
           <View testID={`queue-item-${index}`}>
-            <QueueItemCard item={item} onRetry={retryItem} onDiscard={handleDiscard} />
+            <QueueItemCard
+              item={item}
+              customerName={
+                item.type === 'order'
+                  ? customerNameById.get(
+                      (item.payload as CreateOrderInput | null)?.customerId ?? ''
+                    )
+                  : undefined
+              }
+              onRetry={retryItem}
+              onDiscard={handleDiscard}
+            />
           </View>
         )}
         onRefresh={syncNow}
@@ -241,6 +290,12 @@ const s = StyleSheet.create({
     fontFamily: typography.fontFamily.sansSemibold,
     fontSize: 14,
     color: colors.brand.dark,
+  },
+  summary: {
+    fontFamily: typography.fontFamily.body,
+    fontSize: 12,
+    color: colors.neutral.textSub,
+    marginTop: spacing.xs,
   },
   error: {
     fontFamily: typography.fontFamily.body,

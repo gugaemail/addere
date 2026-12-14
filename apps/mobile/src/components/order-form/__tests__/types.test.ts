@@ -1,7 +1,13 @@
 // Preço por UF no carrinho: o item entra no preço de tabela da UF do cliente
 // e, trocado o cliente, vai para o da UF nova — preço editado fica.
-import { productPriceForUf, type Product } from '@addere/types'
-import { cartItemFromProduct, repriceCart } from '../types'
+import { priceOrderItems, productPriceForUf, type Product } from '@addere/types'
+import {
+  cartItemFromProduct,
+  cartItemSubtotal,
+  cartTotal,
+  repriceCart,
+  type CartItem,
+} from '../types'
 
 function product(id: string, price: number, ufPrices?: Record<string, number>): Product {
   return {
@@ -60,5 +66,35 @@ describe('repriceCart', () => {
   it('produto fora do catálogo fica como está', () => {
     const cart = [cartItemFromProduct(catalog[0], 'SP')]
     expect(repriceCart(cart, [], 'SP', 'MG')[0].unitPrice).toBe(12.5)
+  })
+})
+
+// Plano 021: o total da tela é o mesmo que o servidor grava (centavos por item)
+describe('cartTotal', () => {
+  function cartItem(productId: string, unitPrice: number, quantity: number, discount: number) {
+    return {
+      productId,
+      productName: productId,
+      productUnit: 'UN',
+      quantity,
+      unitPrice,
+      discount,
+    } satisfies CartItem
+  }
+
+  it('dois itens de R$ 10,05 com 50% arredondam item a item: R$ 10,06', () => {
+    const cart = [cartItem('A', 10.05, 1, 50), cartItem('B', 10.05, 1, 50)]
+    expect(cartItemSubtotal(cart[0])).toBe(5.03)
+    expect(cartTotal(cart)).toBe(10.06)
+  })
+
+  it('bate com o orderTotal de priceOrderItems', () => {
+    const cart = [
+      cartItem('A', 1234.5, 3, 7.5),
+      cartItem('B', 0.99, 1.125, 0),
+      cartItem('C', 19.9, 12, 33.33),
+    ]
+    const { orderTotal } = priceOrderItems(cart, new Map())
+    expect(cartTotal(cart)).toBe(orderTotal)
   })
 })

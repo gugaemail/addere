@@ -19,17 +19,6 @@
     "test:e2e:build:ios": "detox build --configuration ios.sim.debug",
     "test:unit": "jest src/ --ci"
   },
-  "jest": {
-    "preset": "jest-expo",
-    "transformIgnorePatterns": [
-      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@unimodules/.*|unimodules|sentry-expo|@sentry/.*|native-base|react-native-svg|zustand)"
-    ],
-    "moduleNameMapper": {
-      "^react$": "<rootDir>/node_modules/react",
-      "^react/(.*)$": "<rootDir>/node_modules/react/$1",
-      "^@addere/types$": "<rootDir>/../../packages/types/src/index.ts"
-    }
-  },
   "dependencies": {
     "@addere/types": "*",
     "@expo-google-fonts/inter": "^0.4.2",

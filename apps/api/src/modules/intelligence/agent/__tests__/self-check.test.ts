@@ -61,6 +61,12 @@ describe('selfCheck — números citados', () => {
     expect(selfCheck(`C1: R$ 1.600 previstos. ${FOOTER}`, facts()).ok).toBe(false)
   })
 
+  it('tolera arredondamento (1%) também com inteiros exatos: 1500 está acima de mil (plano 043)', () => {
+    const strict = { strictIntegers: true }
+    expect(selfCheck(`C1: R$ 1.512 previstos. ${FOOTER}`, facts(), strict).ok).toBe(true)
+    expect(selfCheck(`C1: R$ 1.600 previstos. ${FOOTER}`, facts(), strict).ok).toBe(false)
+  })
+
   it('números da linha de frescor não são cobrados', () => {
     expect(selfCheck(`Tudo certo por hoje. ${FOOTER}`, facts()).ok).toBe(true)
   })

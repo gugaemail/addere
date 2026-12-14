@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow'
 import {
   useSyncStore,
   selectOwnQueue,
@@ -10,14 +11,16 @@ import { processSyncQueue } from '../services/syncEngine'
 import type { CreateOrderInput } from '@addere/types'
 
 export function useSyncQueue() {
-  const queue = useSyncStore(selectOwnQueue)
+  // Os seletores de lista devolvem array novo a cada leitura: sem o useShallow
+  // a tela re-renderizava a cada set da fila (plano 030)
+  const queue = useSyncStore(useShallow(selectOwnQueue))
   const isSyncing = useSyncStore((s) => s.isSyncing)
   const lastSyncAt = useSyncStore((s) => s.lastSyncAt)
   const networkAvailable = useSyncStore((s) => s.networkAvailable)
   const pendingCount = useSyncStore(selectPendingCount)
   const hasPending = useSyncStore(selectHasPending)
-  const pendingItems = useSyncStore(selectPendingItems)
-  const errorItems = useSyncStore(selectErrorItems)
+  const pendingItems = useSyncStore(useShallow(selectPendingItems))
+  const errorItems = useSyncStore(useShallow(selectErrorItems))
 
   const { enqueue, clearSynced } = useSyncStore.getState()
 

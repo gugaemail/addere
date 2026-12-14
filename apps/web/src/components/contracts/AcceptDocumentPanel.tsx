@@ -69,12 +69,14 @@ export function AcceptDocumentPanel({
     } catch (err) {
       const code = getApiErrorCode(err)
       toast.error(getApiErrorMessage(err, 'Não foi possível registrar o aceite.'))
-      // O documento foi aceito ou cancelado, o texto mudou ou o indicado mudou
-      // com a página aberta: recarrega para mostrar a situação nova
+      // O documento foi aceito ou cancelado, o texto mudou, o indicado mudou ou
+      // quem aceita deixou de ser ADMIN (NOT_COMPANY_ADMIN, plano 023) com a
+      // página aberta: recarrega para mostrar a situação nova
       if (
         code === 'DOCUMENT_NOT_PENDING' ||
         code === 'DOCUMENT_HASH_MISMATCH' ||
-        code === 'NOT_DESIGNATED_ADMIN'
+        code === 'NOT_DESIGNATED_ADMIN' ||
+        code === 'NOT_COMPANY_ADMIN'
       ) {
         await refreshUser().catch(() => undefined)
         onChanged?.()

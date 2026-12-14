@@ -566,7 +566,7 @@ describe('GET /billing/me/overdue', () => {
     })
   })
 
-  it('vendedor leva 403 (a guarda é a do ADMIN), não COMPANY_BLOCKED', async () => {
+  it('vendedor leva 403 NOT_COMPANY_ADMIN (a guarda é a do ADMIN), não COMPANY_BLOCKED', async () => {
     const sales = app.jwt.sign({
       sub: 'sales-1',
       email: 'v@example.com',
@@ -579,7 +579,8 @@ describe('GET /billing/me/overdue', () => {
       headers: { authorization: `Bearer ${sales}` },
     })
     expect(res.statusCode).toBe(403)
-    expect(res.json().code).toBeUndefined()
+    // Plano 023: a guarda do ADMIN responde com código próprio
+    expect(res.json().code).toBe('NOT_COMPANY_ADMIN')
   })
 
   it('duas faturas vencidas: a faixa mostra a mais antiga', async () => {

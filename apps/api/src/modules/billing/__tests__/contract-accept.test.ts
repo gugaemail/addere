@@ -233,13 +233,16 @@ describe('só o administrador indicado aceita', () => {
     expectNoAcceptWrite()
   })
 
-  it('indicado rebaixado a vendedor (o JWT ainda diz ADMIN) → 403', async () => {
+  it('indicado rebaixado a vendedor (o JWT ainda diz ADMIN) → 403 NOT_COMPANY_ADMIN', async () => {
     users[MARIA] = { ...users[MARIA], role: 'SALESPERSON' }
     mockAccept({})
     const res = await accept('maria')
     expect(res.statusCode).toBe(403)
-    expect(res.json().code).toBe('NOT_DESIGNATED_ADMIN')
-    expectNoAcceptWrite()
+    // Plano 023: o authenticate lê o papel do banco, então a guarda do ADMIN
+    // recusa antes de chegar ao indicado — nem a trava chega a ser tomada
+    expect(res.json().code).toBe('NOT_COMPANY_ADMIN')
+    expect(prismaCallLog({ writesOnly: true })).toEqual([])
+    expect(mailer).not.toHaveBeenCalled()
   })
 
   it('o indicado vem antes do hash: quem não pode aceitar não ouve falar do texto', async () => {

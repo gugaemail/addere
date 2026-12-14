@@ -55,18 +55,28 @@ function customerFields(c: CustomerData) {
   }
 }
 
-export async function syncCustomers(companyId: string, operationLabel = 'syncCustomers') {
+/**
+ * Sincroniza os clientes da apiCliente. `full` é a carga completa (INTERV 0),
+ * a do botão do painel; `interv` é o INTERV calculado pelo auto-sync (âncora
+ * no último sync bom). Sem nenhum dos dois vale o INTERV da agenda.
+ */
+export async function syncCustomers(
+  companyId: string,
+  operationLabel = 'syncCustomers',
+  opts: { full?: boolean; interv?: number } = {}
+) {
   const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId } })
 
   if (!company.apiCliente) throw unprocessable('URL apiCliente não configurada')
 
   const creds = getCredentials(company)
   const schedule = (company.syncSchedule as SyncSchedule | null) ?? DEFAULT_SYNC_SCHEDULE
-  const INTERV = schedule.customers.interv ?? 0
+  // O ?. protege agenda antiga gravada sem a chave customers
+  const INTERV = opts.full ? 0 : (opts.interv ?? schedule.customers?.interv ?? 0)
   const t0 = Date.now()
 
   try {
-    const { records, totalRecords, totalFetched } = await fetchPaginated<CustomerData>({
+    const { records, totalRecords, totalFetched, truncated } = await fetchPaginated<CustomerData>({
       companyId,
       url: company.apiCliente,
       creds,
@@ -98,6 +108,11 @@ export async function syncCustomers(companyId: string, operationLabel = 'syncCus
         }
       },
     })
+    if (truncated) {
+      throw unprocessable(
+        `A apiCliente passou de ${totalFetched} registros sem terminar — nada foi gravado.`
+      )
+    }
 
     // Deduplica por document: o Protheus retorna o mesmo CNPJ em múltiplas lojas
     // (A1_LOJA='01', '02'...). A constraint @@unique([companyId, document]) aceita apenas um
@@ -131,6 +146,8 @@ export async function syncCustomers(companyId: string, operationLabel = 'syncCus
       durationMs: Date.now() - t0,
       recordsSynced: synced,
       totalRecords: totalRecords || totalFetched,
+      // complete: execução com erro de gravação não serve de âncora do INTERV
+      metadata: { interv: INTERV, complete: errors.length === 0 },
     })
 
     return { synced, total: totalRecords || totalFetched, errors }

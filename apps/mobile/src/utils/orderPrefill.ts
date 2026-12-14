@@ -51,3 +51,12 @@ export function cartFromMix(
   }
   return { cart, missing }
 }
+
+/**
+ * Junta ao catálogo os produtos buscados por código (plano 036), sem duplicar
+ * por `id`: o mix acha o produto que ficou fora dos 500 da lista do app.
+ */
+export function mergeProducts(base: Product[], extra: Product[]): Product[] {
+  const ids = new Set(base.map((p) => p.id))
+  return [...base, ...extra.filter((p) => !ids.has(p.id))]
+}

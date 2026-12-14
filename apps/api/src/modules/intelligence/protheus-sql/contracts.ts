@@ -138,6 +138,9 @@ ORDER BY R_E_C_N_O_`,
       col('grupo_produto', false, 'string'),
       col('excluido', false, 'string'),
       col('stamp', false, 'string'),
+      // Preço unitário líquido da nota (D2_PRCVEN), sem impostos: é dele que
+      // sai o último preço do cliente no app (plano 050)
+      col('preco_unit', false, 'number'),
     ],
     referenceSql: [
       {
@@ -145,7 +148,7 @@ ORDER BY R_E_C_N_O_`,
         sql: `SELECT D2_DOC+D2_SERIE AS pedido, D2_ITEM AS item, D2_EMISSAO AS data,
        D2_CLIENTE AS cliente_cod, D2_LOJA AS cliente_loja, F2_VEND1 AS vendedor_cod,
        D2_COD AS produto_cod, B1_DESC AS produto_desc, D2_QUANT AS quantidade,
-       D2_VALBRUT AS valor, B1_GRUPO AS grupo_produto,
+       D2_VALBRUT AS valor, D2_PRCVEN AS preco_unit, B1_GRUPO AS grupo_produto,
        CASE WHEN D2.D_E_L_E_T_='*' OR F2.D_E_L_E_T_='*' THEN '*' ELSE ' ' END AS excluido,
        CONVERT(VARCHAR(23), CASE
          WHEN COALESCE(F2.S_T_A_M_P_, '19000101') > COALESCE(D2.S_T_A_M_P_, '19000101')
@@ -167,7 +170,7 @@ ORDER BY D2.R_E_C_N_O_`,
         sql: `SELECT D2_DOC+D2_SERIE AS pedido, D2_ITEM AS item, D2_EMISSAO AS data,
        D2_CLIENTE AS cliente_cod, D2_LOJA AS cliente_loja, F2_VEND1 AS vendedor_cod,
        D2_COD AS produto_cod, B1_DESC AS produto_desc, D2_QUANT AS quantidade,
-       D2_VALBRUT AS valor, B1_GRUPO AS grupo_produto
+       D2_VALBRUT AS valor, D2_PRCVEN AS preco_unit, B1_GRUPO AS grupo_produto
 FROM SD2010 D2
 JOIN SF2010 F2 ON F2_FILIAL=D2_FILIAL AND F2_DOC=D2_DOC AND F2_SERIE=D2_SERIE AND F2.D_E_L_E_T_=' '
 OUTER APPLY (SELECT TOP 1 B1_DESC, B1_GRUPO FROM SB1010 B1
@@ -182,7 +185,8 @@ ORDER BY D2.R_E_C_N_O_`,
         label: 'SC5/SC6 (pedidos)',
         sql: `SELECT C5_NUM AS pedido, C6_ITEM AS item, C5_EMISSAO AS data,
        C5_CLIENTE AS cliente_cod, C5_LOJACLI AS cliente_loja, C5_VEND1 AS vendedor_cod,
-       C6_PRODUTO AS produto_cod, C6_QTDVEN AS quantidade, C6_VALOR AS valor
+       C6_PRODUTO AS produto_cod, C6_QTDVEN AS quantidade, C6_VALOR AS valor,
+       C6_PRCVEN AS preco_unit
 FROM SC6010 C6
 JOIN SC5010 C5 ON C5_FILIAL=C6_FILIAL AND C5_NUM=C6_NUM AND C5.D_E_L_E_T_=' '
 WHERE C6.D_E_L_E_T_=' ' AND C6_BLQ<>'R' AND C6_FILIAL IN ({{FILIAL}})
@@ -191,7 +195,7 @@ ORDER BY C6.R_E_C_N_O_`,
       },
     ],
     helpText:
-      'Confirme que a consulta EXCLUI devoluções, bonificações e remessas (verifique F4_DUPLIC e os TES usados). A coluna opcional "item" (D2_ITEM/C6_ITEM) evita colapsar o mesmo produto repetido no pedido. Reconciliação contra o faturamento oficial é obrigatória antes de publicar. Para sincronizar só o que mudou, use a referência incremental: {{INCREMENTAL}} = 1 traz o que mudou desde {{DESDE}} (inclusive exclusões, na coluna excluido); 0 traz a foto completa, usada na prévia, na reconciliação e na carga semanal.',
+      'Confirme que a consulta EXCLUI devoluções, bonificações e remessas (verifique F4_DUPLIC e os TES usados). A coluna opcional "item" (D2_ITEM/C6_ITEM) evita colapsar o mesmo produto repetido no pedido. Reconciliação contra o faturamento oficial é obrigatória antes de publicar. Para sincronizar só o que mudou, use a referência incremental: {{INCREMENTAL}} = 1 traz o que mudou desde {{DESDE}} (inclusive exclusões, na coluna excluido); 0 traz a foto completa, usada na prévia, na reconciliação e na carga semanal. A coluna opcional preco_unit (D2_PRCVEN ou C6_PRCVEN) é o preço unitário líquido, sem impostos; é dela que sai o último preço do cliente no app. Depois de acrescentar, publique e rode a Carga inicial para preencher o histórico.',
     reconciliation: {
       kind: 'SUM_MONTH',
       column: 'valor',

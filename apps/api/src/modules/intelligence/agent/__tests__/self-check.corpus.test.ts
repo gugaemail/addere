@@ -168,6 +168,43 @@ const MUST_PASS: Array<[string, string, SelfCheckFacts]> = [
   ['valor abreviado arredondado', 'Faltam uns R$ 5 mil para a meta; comece por C1.', portfolio],
 ]
 
+// Inteiro vizinho do fato (plano 043): com ±1, passava
+const MUST_FAIL_STRICT: Array<[string, string, SelfCheckFacts, string]> = [
+  ['dia vizinho do fato', 'C1 está 42 dias sem comprar.', portfolio, 'número fora dos fatos: 42'],
+  [
+    'contagem de outro cliente vizinha da própria',
+    'C2 tem 2 títulos vencidos.',
+    portfolio,
+    'número de outro cliente em C2: 2',
+  ],
+  [
+    'posição vizinha no resumo',
+    'Comece pela parada 9.',
+    { ...portfolio, numbers: [...portfolio.numbers, 1, 2, 3, 4, 5, 6, 7, 8] },
+    'número fora dos fatos: 9',
+  ],
+]
+
+// Textos bons que a regra dos inteiros exatos não pode derrubar (plano 043)
+const MUST_PASS_STRICT: Array<[string, string, SelfCheckFacts]> = [
+  [
+    'percentual com casa decimal arredondado',
+    'A carteira caiu 24% no mês.',
+    { ...portfolio, numbers: [...portfolio.numbers, 23.5] },
+  ],
+  [
+    'valor abaixo de mil com centavos, citado redondo',
+    'C2 tem 1 título de R$ 873 vencido há 35 dias.',
+    {
+      ...portfolio,
+      customers: portfolio.customers.map((customer) =>
+        customer.pseudonym === 'C2' ? { ...customer, numbers: [1, 873.4, 35] } : customer
+      ),
+    },
+  ],
+  ['valor acima de mil arredondado', 'Faltam R$ 4.480 para a meta.', portfolio],
+]
+
 describe('corpus do self-check — tem de reprovar', () => {
   it.each(MUST_FAIL)('%s', (_label, text, facts, expected) => {
     const result = selfCheck(text, facts)
@@ -183,6 +220,41 @@ describe('corpus do self-check — tem de passar', () => {
     const result = selfCheck(text, facts)
     expect(result.violations, `deveria passar: "${text}"`).toEqual([])
   })
+})
+
+// Plano 043: com a regra ligada, o corpus inteiro vale, mais os casos novos
+describe('com inteiros exatos (plano 043)', () => {
+  const strict = { strictIntegers: true }
+
+  it.each([...MUST_FAIL, ...MUST_FAIL_STRICT])('reprova: %s', (_label, text, facts, expected) => {
+    const result = selfCheck(text, facts, strict)
+    expect(result.ok, `deveria reprovar: "${text}"`).toBe(false)
+    expect(result.violations.some((v) => v.includes(expected)), result.violations.join(' | ')).toBe(
+      true
+    )
+  })
+
+  it.each([...MUST_PASS, ...MUST_PASS_STRICT])('passa: %s', (_label, text, facts) => {
+    expect(selfCheck(text, facts, strict).violations, `deveria passar: "${text}"`).toEqual([])
+  })
+})
+
+// Desligada, nada muda: o furo do plano 043 continua lá (os três passam com ±1)
+describe('regra antiga (flag desligada)', () => {
+  it.each(MUST_FAIL_STRICT)('passa com ±1: %s', (_label, text, facts) => {
+    expect(selfCheck(text, facts, { strictIntegers: false }).ok).toBe(true)
+  })
+
+  it.each(MUST_PASS_STRICT)('passa: %s', (_label, text, facts) => {
+    expect(selfCheck(text, facts, { strictIntegers: false }).violations).toEqual([])
+  })
+
+  it.each(MUST_FAIL_STRICT)(
+    'sem opção, vale a flag do ambiente (desligada): %s',
+    (_label, text, facts) => {
+      expect(selfCheck(text, facts).ok).toBe(true)
+    }
+  )
 })
 
 describe('mensagem para o cliente (customerFacingViolations)', () => {

@@ -32,6 +32,8 @@ export function startOrderSession() {
   pilotTracker.track({ type: 'ORDER_STARTED' })
 }
 
+// O `clientRequestId` do payload vai na tentativa e na fila: é ele que faz o
+// reenvio devolver o pedido existente (plano 026)
 export async function submitOrder(
   payload: CreateOrderInput,
   meta?: { itemCount: number; totalValue: number }

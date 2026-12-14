@@ -5,13 +5,17 @@ import type { JwtPayload } from '@addere/types'
 import { conflict, forbidden, notFound, unprocessable } from '../../lib/errors'
 import type { CreateUserInput, UpdateUserInput } from './users.schema'
 import {
+  ADMIN_ONLY_PERMISSION_KEYS,
   applyDefaultPermissions,
-  copyUserPermissions,
+  getUserPermissionKeys,
   grantPermissions,
+  inTransaction,
   revokePermissions,
+  setUserPermissions,
 } from '../permissions/permissions.service'
 import { assertValidManager, updateUser as updateCompanyUser } from '../companies/companies.service'
 import { writeWithSeatGuard } from '../billing/seat-guard'
+import { assertCanCreateUser, assertCanManageUser } from './user-admin-guard'
 
 const userSelect = {
   id: true,
@@ -56,17 +60,45 @@ function isEmailTaken(err: unknown): boolean {
   return Array.isArray(target) ? target.includes('email') : String(target ?? '').includes('email')
 }
 
+const ORDER_PERMISSION_MISSING_MESSAGE =
+  'Permissão de pedido não cadastrada no sistema. Fale com o suporte da Addere.'
+
 // true concede, false revoga, ausente não mexe
+function orderPermissionChanges(flags: OrderPermissionFlags) {
+  return {
+    grant: ORDER_FLAGS.filter((f) => flags[f] === true).map((f) => ORDER_PERMISSIONS[f]),
+    revoke: ORDER_FLAGS.filter((f) => flags[f] === false).map((f) => ORDER_PERMISSIONS[f]),
+  }
+}
+
 async function applyOrderPermissions(userId: string, flags: OrderPermissionFlags) {
-  const grant = ORDER_FLAGS.filter((f) => flags[f] === true).map((f) => ORDER_PERMISSIONS[f])
-  const revoke = ORDER_FLAGS.filter((f) => flags[f] === false).map((f) => ORDER_PERMISSIONS[f])
+  const { grant, revoke } = orderPermissionChanges(flags)
 
   // Sem a linha no catálogo a concessão não grava nada, e o vendedor seguiria
   // travado com a caixa marcada na tela
   if ((await grantPermissions(userId, grant)) < grant.length) {
-    throw conflict('Permissão de pedido não cadastrada no sistema. Fale com o suporte da Addere.')
+    throw conflict(ORDER_PERMISSION_MISSING_MESSAGE)
   }
   await revokePermissions(userId, revoke)
+}
+
+/**
+ * Chaves a copiar de `sourceId` na criação (plano 023). Quem não é SUPERADMIN
+ * só copia de vendedor da própria empresa, e nunca leva chave de
+ * administrador: era assim que um "vendedor" nascia com users.manage.
+ */
+async function permissionsToCopy(sourceId: string, requester: JwtPayload): Promise<string[]> {
+  if (requester.role === 'SUPERADMIN') return getUserPermissionKeys(sourceId)
+
+  const source = await prisma.user.findUnique({
+    where: { id: sourceId },
+    select: { companyId: true, role: true },
+  })
+  if (!source || source.companyId !== requester.companyId || source.role !== 'SALESPERSON') {
+    throw forbidden('Só é possível copiar permissões de um vendedor da sua empresa')
+  }
+  const keys = await getUserPermissionKeys(sourceId)
+  return keys.filter((key) => !ADMIN_ONLY_PERMISSION_KEYS.includes(key))
 }
 
 function orderFlagsFrom(keys: Set<string> | undefined): Required<OrderPermissionFlags> {
@@ -123,10 +155,18 @@ export async function listUsers(requester: JwtPayload) {
 }
 
 export async function createUser(input: CreateUserInput, requester: JwtPayload) {
+  assertCanCreateUser(requester, input.role)
+
   const existing = await prisma.user.findUnique({ where: { email: input.email } })
   if (existing) throw conflict(EMAIL_TAKEN_MESSAGE)
 
-  const hashedPassword = await bcrypt.hash(input.password, 10)
+  // Com origem informada, copia as permissões dela (conferida aqui, antes de
+  // gravar); senão aplica os defaults do role
+  const copiedKeys = input.copyPermissionsFromUserId
+    ? await permissionsToCopy(input.copyPermissionsFromUserId, requester)
+    : null
+
+  const hashedPassword = await bcrypt.hash(input.password, 12)
 
   // Usuário criado por ADMIN nasce vinculado à empresa do criador;
   // SUPERADMIN pode indicar a empresa (ou criar usuário global sem empresa)
@@ -139,50 +179,66 @@ export async function createUser(input: CreateUserInput, requester: JwtPayload) 
     await assertValidManager(companyId, input.managerId)
   }
 
+  // As caixas do pedido são conferidas no catálogo antes de qualquer escrita:
+  // sem a linha, a concessão não gravaria nada e o vendedor seguiria travado
+  // com a caixa marcada na tela
+  const orderChanges = orderPermissionChanges(input)
+  if (orderChanges.grant.length > 0) {
+    const known = await prisma.permission.findMany({
+      where: { key: { in: orderChanges.grant } },
+      select: { key: true },
+    })
+    if (known.length < orderChanges.grant.length) throw conflict(ORDER_PERMISSION_MISSING_MESSAGE)
+  }
+
   // Vendedor e gerente ocupam licença: a criação passa pela trava (plano 015).
   // A checagem do e-mail acima fica fora da transação: duas criações ao mesmo
-  // tempo passam por ela, e a segunda esbarra no @unique (P2002)
+  // tempo passam por ela, e a segunda esbarra no @unique (P2002).
+  // Usuário e permissões na mesma transação (plano 023): uma falha ao conceder
+  // não deixa o usuário criado pela metade.
   const user = await writeWithSeatGuard(null, { role: input.role, active: true, companyId }, (db) =>
-    db.user.create({
-      data: {
-        name: input.name,
-        email: input.email,
-        password: hashedPassword,
-        role: input.role,
-        companyId,
-        idVendProt: input.idVendProt ?? null,
-        visitsPerDay: input.visitsPerDay ?? null,
-        vehicle: input.vehicle ?? null,
-        servedCities: input.servedCities ?? [],
-        messageTone: input.messageTone ?? null,
-        managerId: input.managerId ?? null,
-        // Sem valor (ou criado por ADMIN), vale o padrão do banco: 100 mil
-        ...(requester.role === 'SUPERADMIN' && input.llmDailyTokenCap !== undefined
-          ? { llmDailyTokenCap: input.llmDailyTokenCap }
-          : {}),
-      },
-      select: userSelect,
+    inTransaction(db, async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          name: input.name,
+          email: input.email,
+          password: hashedPassword,
+          role: input.role,
+          companyId,
+          idVendProt: input.idVendProt ?? null,
+          visitsPerDay: input.visitsPerDay ?? null,
+          vehicle: input.vehicle ?? null,
+          servedCities: input.servedCities ?? [],
+          messageTone: input.messageTone ?? null,
+          managerId: input.managerId ?? null,
+          // Sem valor (ou criado por ADMIN), vale o padrão do banco: 100 mil
+          ...(requester.role === 'SUPERADMIN' && input.llmDailyTokenCap !== undefined
+            ? { llmDailyTokenCap: input.llmDailyTokenCap }
+            : {}),
+        },
+        select: userSelect,
+      })
+
+      // Cópia ou defaults do role (mesmo catálogo do seed — ADMIN nasce com
+      // intel.admin, decisão D3c)
+      if (copiedKeys) await setUserPermissions(created.id, copiedKeys, tx)
+      else await applyDefaultPermissions(created.id, created.role, tx)
+
+      // O perfil "Gerente" do painel é vendedor + intel.manager: a permissão nunca
+      // é default do role (D3c), então vem por cima. Sem isso o gerente teria de
+      // ser permissionado numa segunda tela, depois de criado.
+      if (input.intelManager) await grantPermissions(created.id, ['intel.manager'], tx)
+
+      // As caixas do pedido vêm por cima do padrão do perfil (ou da cópia)
+      await grantPermissions(created.id, orderChanges.grant, tx)
+      await revokePermissions(created.id, orderChanges.revoke, tx)
+      return created
     })
   ).catch((err: unknown) => {
     if (isEmailTaken(err)) throw conflict(EMAIL_TAKEN_MESSAGE)
     throw err
   })
 
-  // Com origem informada, copia as permissões dela; senão aplica os defaults do role
-  // (mesmo catálogo do seed — ADMIN nasce com intel.admin, decisão D3c)
-  if (input.copyPermissionsFromUserId) {
-    await copyUserPermissions(input.copyPermissionsFromUserId, user.id)
-  } else {
-    await applyDefaultPermissions(user.id, user.role)
-  }
-
-  // O perfil "Gerente" do painel é vendedor + intel.manager: a permissão nunca
-  // é default do role (D3c), então vem por cima. Sem isso o gerente teria de
-  // ser permissionado numa segunda tela, depois de criado.
-  if (input.intelManager) await grantPermissions(user.id, ['intel.manager'])
-
-  // As caixas do pedido vêm por cima do padrão do perfil (ou da cópia)
-  await applyOrderPermissions(user.id, input)
   const orderKeys = (await permissionKeysByUser([user.id], ORDER_KEYS)).get(user.id)
 
   return { ...user, intelManager: !!input.intelManager, ...orderFlagsFrom(orderKeys) }
@@ -192,6 +248,7 @@ export async function toggleUserActive(id: string, requester: JwtPayload) {
   const where = requester.role === 'SUPERADMIN' ? { id } : { id, companyId: requester.companyId }
   const user = await prisma.user.findFirst({ where })
   if (!user) throw notFound('Usuário não encontrado')
+  assertCanManageUser(requester, user, { active: !user.active })
 
   // Ao desativar, invalida todas as sessões ativas
   if (user.active) {
@@ -221,10 +278,14 @@ export async function updateUserById(id: string, input: UpdateUserInput, request
   })
   if (!target) throw notFound('Usuário não encontrado')
 
-  // Usuário sem empresa só o SUPERADMIN alcança (é o caso do próprio SUPERADMIN)
-  if (requester.role !== 'SUPERADMIN' && target.companyId !== requester.companyId) {
-    throw forbidden('Não é permitido editar usuários de outra empresa')
-  }
+  // Quem mexe em quem (plano 023), antes de qualquer escrita — inclusive o
+  // vínculo de órfão abaixo. Usuário sem empresa só o SUPERADMIN alcança (é o
+  // caso do próprio SUPERADMIN). O updateCompanyUser confere de novo.
+  assertCanManageUser(
+    requester,
+    { id, role: target.role, companyId: target.companyId },
+    { role: input.role, email: input.email, password: input.password }
+  )
   const {
     intelManager,
     companyId,
@@ -262,7 +323,7 @@ export async function updateUserById(id: string, input: UpdateUserInput, request
   }
 
   // E-mail trocado para um que já existe: P2002, a mesma mensagem da criação
-  const user = await updateCompanyUser(scopeId, id, profile).catch((err: unknown) => {
+  const user = await updateCompanyUser(scopeId, id, profile, requester).catch((err: unknown) => {
     if (isEmailTaken(err)) throw conflict(EMAIL_TAKEN_MESSAGE)
     throw err
   })

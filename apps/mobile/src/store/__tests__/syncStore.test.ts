@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useSyncStore, selectPendingCount, selectHasPending, selectOwnQueue } from '../syncStore'
+import type { SyncQueueItem } from '../../types/sync'
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -154,6 +155,21 @@ describe('discardItem', () => {
   })
 })
 
+// Plano 030: o pedido recusado tem saída na tela Pendentes
+describe('discardItem — pedido esgotado', () => {
+  it('tira o pedido que o app parou de tentar e para de contá-lo', () => {
+    const keep = getStore().enqueue('order', { customerId: 'c1' })
+    const drop = getStore().enqueue('order', { customerId: 'c2' })
+    getStore().markFailedPermanently(drop, 'Um ou mais produtos não foram encontrados')
+    expect(selectPendingCount(getStore())).toBe(1)
+
+    getStore().discardItem(drop)
+
+    expect(useSyncStore.getState().queue.map((i) => i.id)).toEqual([keep])
+    expect(selectPendingCount(getStore())).toBe(1)
+  })
+})
+
 // Plano 017: empresa suspensa não é falha do item
 describe('requeue', () => {
   it('volta o item a pending com o erro, sem somar tentativa', () => {
@@ -175,5 +191,77 @@ describe('requeue', () => {
     getStore().markError(id, 'network error')
     getStore().requeue(id, 'suspenso')
     expect(useSyncStore.getState().queue.find((i) => i.id === id)?.attempts).toBe(1)
+  })
+})
+
+// Plano 030: a fila não cresce para sempre, e a visita de hoje fica
+describe('poda dos enviados', () => {
+  const NOW = new Date('2026-12-11T15:00:00.000Z')
+  const daysAgo = (n: number) => new Date(NOW.getTime() - n * 24 * 60 * 60 * 1000).toISOString()
+
+  function item(id: string, overrides: Partial<SyncQueueItem>): SyncQueueItem {
+    return {
+      id,
+      type: 'order',
+      payload: {},
+      status: 'synced',
+      attempts: 0,
+      maxAttempts: 5,
+      lastError: null,
+      createdAt: daysAgo(0),
+      syncedAt: daysAgo(0),
+      ...overrides,
+    }
+  }
+
+  it('pruneSynced tira o enviado há 8 dias e mantém o de 1 dia, a visita de hoje, pending e error', () => {
+    useSyncStore.setState({
+      queue: [
+        item('old-order', { createdAt: daysAgo(8), syncedAt: daysAgo(8) }),
+        item('old-visit', { type: 'visit', createdAt: daysAgo(8), syncedAt: daysAgo(8) }),
+        item('recent', { createdAt: daysAgo(1), syncedAt: daysAgo(1) }),
+        item('today-visit', { type: 'visit' }),
+        item('pending', { status: 'pending', createdAt: daysAgo(30), syncedAt: null }),
+        item('error', { status: 'error', attempts: 5, createdAt: daysAgo(30), syncedAt: null }),
+      ],
+    })
+
+    getStore().pruneSynced(NOW)
+
+    expect(useSyncStore.getState().queue.map((i) => i.id)).toEqual([
+      'recent',
+      'today-visit',
+      'pending',
+      'error',
+    ])
+  })
+
+  it('pruneSynced sem nada a podar não regrava a fila', async () => {
+    useSyncStore.setState({ queue: [item('recent', { syncedAt: daysAgo(1) })] })
+    await new Promise((r) => setTimeout(r, 10))
+    ;(AsyncStorage.setItem as jest.Mock).mockClear()
+
+    getStore().pruneSynced(NOW)
+    await new Promise((r) => setTimeout(r, 10))
+
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled()
+  })
+
+  it('clearSynced mantém a visita de hoje, que marca a parada como "Visitado"', () => {
+    const order = getStore().enqueue('order', { customerId: 'c1' })
+    const visit = getStore().enqueue('visit', { clientId: 'v1', planItemId: 'p1' })
+    const pending = getStore().enqueue('order', { customerId: 'c2' })
+    getStore().markSynced(order)
+    getStore().markSynced(visit)
+    useSyncStore.setState((s) => ({
+      queue: [
+        ...s.queue,
+        item('yesterday-visit', { type: 'visit', createdAt: daysAgo(2), syncedAt: daysAgo(2) }),
+      ],
+    }))
+
+    getStore().clearSynced()
+
+    expect(useSyncStore.getState().queue.map((i) => i.id)).toEqual([visit, pending])
   })
 })

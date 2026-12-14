@@ -290,6 +290,9 @@ export interface VisitPlanItemDto {
   customerCode: string
   loja: string
   customerName: string // remontado pela API (não vive na tabela)
+  // Id do cliente no banco (plano 036): a visita e a ficha abrem o cliente
+  // depois do 500º da lista. Opcional: o plano em cache nos aparelhos não tem
+  customerId?: string | null
   customerAddress: string | null
   customerPhone: string | null
   statusAtTime: CustomerStatus
@@ -345,6 +348,8 @@ export interface CustomerSignalListItem {
   customerCode: string
   loja: string
   customerName: string
+  // Id do cliente no banco (plano 036): a ficha abre o cliente depois do 500º
+  customerId?: string | null
   status: CustomerStatus
   daysSinceLastPurchase: number | null
   avgTicket: string | null

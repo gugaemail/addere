@@ -6,3 +6,8 @@ package-lock.json
 *.tsbuildinfo
 apps/web/public
 apps/api/e2e-billing
+
+# Prosa e protótipos: o Prettier reformata tabelas e quebra de linha sem
+# ganho (plano 046)
+*.md
+*.html

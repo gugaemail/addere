@@ -187,6 +187,20 @@ describe('ProtheusSqlAdapter', () => {
     expect(r.truncated).toBe(true)
   })
 
+  it('marca truncated quando sai pelo teto de 2000 páginas (plano 027)', async () => {
+    // Sempre página cheia com hasNext: com pageSize pequeno, o teto de páginas
+    // corta antes do maxRows — antes, em silêncio
+    protheusPostMock.mockResolvedValue(page(1, [{ a: 1 }, { a: 2 }], true))
+    const bigCap = {
+      ...realCompany,
+      syncConfig: { sqlApi: { ...realCompany.syncConfig.sqlApi, maxRows: 1_000_000 } },
+    }
+    const r = await new ProtheusSqlAdapter().run(bigCap, 'SELECT 1')
+    expect(r.truncated).toBe(true)
+    expect(r.pages).toBe(2000)
+    expect(protheusPostMock).toHaveBeenCalledTimes(2000)
+  })
+
   it('lança erro quando success=false', async () => {
     protheusPostMock.mockResolvedValueOnce({ success: false, message: 'SQL inválido' })
     await expect(new ProtheusSqlAdapter().run(realCompany, 'SELECT 1')).rejects.toThrow(

@@ -1,6 +1,8 @@
 import { z } from 'zod'
-import { FIELD_REGISTRY_KEYS } from '@addere/types'
+import { FIELD_REGISTRY_KEYS, LAST_PRICE_MAX_AGE_DAYS, PICKER_MODES } from '@addere/types'
+import type { PickerMode } from '@addere/types'
 import { clientProfileSchema } from '../billing/billing.schema'
+import { isReservedVendorCode } from '../../lib/vendor-code'
 
 // Códigos Protheus interpolados nos placeholders {{FILIAL}}/{{VENDEDOR}} das
 // consultas SQL da camada de Inteligência — formato restrito por segurança (E2)
@@ -56,7 +58,10 @@ export const createCompanyUserSchema = z
     email: z.string().email(),
     password: z.string().min(8),
     role: z.enum(['ADMIN', 'SALESPERSON']),
-    idVendProt: protheusCode.optional().nullable(),
+    idVendProt: protheusCode
+      .optional()
+      .nullable()
+      .refine((v) => !isReservedVendorCode(v), 'Código de vendedor reservado pelo sistema'),
   })
   .merge(vendorProfileSchema)
 
@@ -148,6 +153,37 @@ export const updateFieldConfigSchema = z.object({
   hidden: fieldKeysSchema('hidden'),
   required: fieldKeysSchema('required'),
 })
+
+// Opções do app por empresa (plano 049): tudo opcional, chave a mais é 400.
+// O PATCH grava o merge com o que já está no banco (app-config.service).
+const pickerModeSchema = z.enum(PICKER_MODES as [PickerMode, ...PickerMode[]])
+
+export const updateAppConfigSchema = z
+  .object({
+    pickers: z
+      .object({
+        paymentTerms: pickerModeSchema.optional(),
+        carrier: pickerModeSchema.optional(),
+      })
+      .strict()
+      .optional(),
+    // Último preço faturado (plano 050)
+    lastPrice: z
+      .object({
+        enabled: z.boolean().optional(),
+        maxAgeDays: z
+          .number()
+          .int()
+          .min(LAST_PRICE_MAX_AGE_DAYS.min)
+          .max(LAST_PRICE_MAX_AGE_DAYS.max)
+          .optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
+
+export type AppConfigPatch = z.infer<typeof updateAppConfigSchema>
 
 export const listQuerySchema = z.object({
   limit: z.coerce.number().int().positive().optional(),

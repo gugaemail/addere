@@ -1,7 +1,7 @@
 // Plano do dia (E13/Fase 2) — lista de paradas do ranking com edição
 // (arrasto, setas, tirar do dia), check-in e navegação. Toggle Lista/Mapa e
 // atalho para a Semana (E18). Funciona do cache offline.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native'
 import DraggableFlatList, {
   ScaleDecorator,
@@ -24,6 +24,7 @@ import {
 } from 'lucide-react-native'
 import type { VisitPlanItemDto } from '@addere/types'
 import { useAuthStore } from '../../../src/store/auth.store'
+import { useShallow } from 'zustand/react/shallow'
 import { selectOwnQueue, useSyncStore } from '../../../src/store/syncStore'
 import { useClientes } from '../../../src/hooks/useClientes'
 import { makePlanOp, prefetchBriefings, usePlan, usePlanPatch, useVisitMutation } from '../../../src/hooks/useIntel'
@@ -85,7 +86,12 @@ export default function RotaScreen() {
   )
   // Pino cheio = visita registrada NESTE aparelho (fila de sync, E13b);
   // "remote" quando o atendimento foi só à distância (plano 011)
-  const visitMarks = useSyncStore((state) => visitMarksByItem(selectOwnQueue(state)))
+  // Só os itens de visita, comparados um a um (plano 030): o Map novo a cada
+  // set da fila recriava o renderCard e re-renderizava a lista arrastável
+  const visitItems = useSyncStore(
+    useShallow((state) => selectOwnQueue(state).filter((i) => i.type === 'visit'))
+  )
+  const visitMarks = useMemo(() => visitMarksByItem(visitItems), [visitItems])
   const visitedItemIds = useMemo(() => new Set(visitMarks.keys()), [visitMarks])
 
   useEffect(() => {
@@ -174,23 +180,34 @@ export default function RotaScreen() {
     [plan, planPatch]
   )
 
+  // Paradas com "Cheguei" em andamento (plano 030): o GPS espera até 5s, e o
+  // segundo toque nesse meio gerava outra visita com outro clientId — o
+  // servidor funde as duas e o resultado da segunda nunca acha a visita
+  const checkInInFlight = useRef<Set<string>>(new Set())
+
   // Cheguei: registra a visita na fila (GPS 5s, nunca bloqueia) e abre a tela
   const checkIn = useCallback(
     async (item: VisitPlanItemDto) => {
-      const clientId = generateUuid()
-      const position = await getVisitPosition()
-      visits.checkIn({
-        clientId,
-        planItemId: item.id,
-        customerCode: item.customerCode,
-        loja: item.loja,
-        arrivedAt: new Date().toISOString(),
-        lat: position?.lat ?? null,
-        lng: position?.lng ?? null,
-        accuracyM: position?.accuracyM ?? null,
-      })
-      pilotTracker.track({ type: 'VISIT_CHECKIN', metadata: { hasGps: !!position } })
-      router.push({ pathname: '/rota/visita/[itemId]', params: { itemId: item.id, clientId } })
+      if (checkInInFlight.current.has(item.id)) return
+      checkInInFlight.current.add(item.id)
+      try {
+        const clientId = generateUuid()
+        const position = await getVisitPosition()
+        visits.checkIn({
+          clientId,
+          planItemId: item.id,
+          customerCode: item.customerCode,
+          loja: item.loja,
+          arrivedAt: new Date().toISOString(),
+          lat: position?.lat ?? null,
+          lng: position?.lng ?? null,
+          accuracyM: position?.accuracyM ?? null,
+        })
+        pilotTracker.track({ type: 'VISIT_CHECKIN', metadata: { hasGps: !!position } })
+        router.push({ pathname: '/rota/visita/[itemId]', params: { itemId: item.id, clientId } })
+      } finally {
+        checkInInFlight.current.delete(item.id)
+      }
     },
     [visits, router]
   )
@@ -212,7 +229,8 @@ export default function RotaScreen() {
 
   const openFicha = useCallback(
     (item: VisitPlanItemDto) => {
-      const id = customerIdByKey.get(`${item.customerCode}|${item.loja}`)
+      // Id do item do plano (plano 036); plano em cache sem ele cai na lista
+      const id = item.customerId ?? customerIdByKey.get(`${item.customerCode}|${item.loja}`)
       // withAnchor: a aba Clientes ainda pode não estar montada — sem isso a
       // pilha nasce na ficha, sem lista embaixo e sem Voltar (decisão 5)
       if (id) router.push({ pathname: '/clientes/[id]', params: { id } }, { withAnchor: true })

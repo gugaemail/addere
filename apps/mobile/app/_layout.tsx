@@ -10,6 +10,7 @@ import * as Sentry from '@sentry/react-native'
 import { env } from '../src/config/env'
 import { useFonts } from '../src/hooks/useFonts'
 import { queryClient } from '../src/lib/query-client'
+import { shouldPersistQuery } from '../src/lib/persistPolicy'
 import { useAuthStore } from '../src/store/auth.store'
 import { useCompanyStore } from '../src/store/company.store'
 import { startSyncListener } from '../src/services/syncEngine'
@@ -40,6 +41,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   const { accessToken, user, hydrated, hydrate, companyBlocked } = useAuthStore()
   const hydrateFieldConfig = useCompanyStore((s) => s.hydrateFieldConfig)
   const hydrateSyncSchedule = useCompanyStore((s) => s.hydrateSyncSchedule)
+  const hydrateAppConfig = useCompanyStore((s) => s.hydrateAppConfig)
   const refreshCompanyConfig = useCompanyStore((s) => s.refreshFromServer)
 
   // Biometric gate: checked once per app lifecycle
@@ -56,6 +58,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
     hydrate()
     hydrateFieldConfig()
     hydrateSyncSchedule()
+    hydrateAppConfig()
   }, [])
 
   useEffect(() => {
@@ -65,11 +68,14 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   }, [hydrated, accessToken, refreshCompanyConfig])
 
   // O listener de NetInfo vive dentro do startSyncListener — um segundo listener
-  // aqui competia escrevendo networkAvailable sem disparar o processamento da fila
+  // aqui competia escrevendo networkAvailable sem disparar o processamento da fila.
+  // Só liga depois da hidratação (plano 030): o primeiro evento do NetInfo
+  // disparava a fila com o token ainda nulo
   useEffect(() => {
+    if (!hydrated) return
     const cleanup = startSyncListener()
     return cleanup
-  }, [])
+  }, [hydrated])
 
   useEffect(() => {
     pilotTracker.track({ type: 'SESSION_STARTED' })
@@ -160,7 +166,8 @@ const asyncStoragePersister = createAsyncStoragePersister({
 })
 
 // Todas as queries com sucesso são persistidas (inclui 'meta-vendedor',
-// que substituiu o antigo cache manual do dashboard em AsyncStorage)
+// que substituiu o antigo cache manual do dashboard em AsyncStorage), menos o
+// resultado de cada busca em Clientes e Produtos (plano 036, persistPolicy)
 
 export default function RootLayout() {
   const { fontsLoaded } = useFonts()
@@ -176,7 +183,7 @@ export default function RootLayout() {
             persister: asyncStoragePersister,
             maxAge: 1000 * 60 * 60 * 24 * 7,
             dehydrateOptions: {
-              shouldDehydrateQuery: (query) => query.state.status === 'success',
+              shouldDehydrateQuery: shouldPersistQuery,
             },
           }}
         >

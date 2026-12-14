@@ -94,6 +94,13 @@ describe('customerWhere / orderOwnerIds', () => {
     expect(await orderOwnerIds(COMPANY_A, scope)).toEqual(['u1'])
   })
 
+  it('self sem código Protheus: carteira vazia, não a empresa inteira (plano 024)', async () => {
+    const scope = { kind: 'self', userId: 'u1', vendorCode: null } as const
+    expect(await customerWhere(COMPANY_A, scope)).toEqual({ vendorCode: { in: [] } })
+    // Os pedidos continuam os dele: o recorte de pedido não depende do código
+    expect(await orderOwnerIds(COMPANY_A, scope)).toEqual(['u1'])
+  })
+
   it('company: sem filtro — vendorCode vazio e dono do pedido null (sem excluir usuário desativado)', async () => {
     const scope = { kind: 'company' } as const
     expect(await customerWhere(COMPANY_A, scope)).toEqual({})

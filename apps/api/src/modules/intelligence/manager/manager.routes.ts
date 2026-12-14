@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { prisma } from '@addere/db'
 import { requireAnyPermission } from '../../../middleware/authenticate'
 import { resolveTenant } from '../../../middleware/resolve-tenant'
+import { userRateLimit } from '../../../lib/rate-limit'
 import { resolveViewerScope, type ViewerScope } from '../../users/data-scope'
 import { ymdSaoPaulo } from '../engine/business-days'
 import { buildManagerHome, buildPilotReport, buildTeam, loadSellers } from './manager.service'
@@ -157,34 +158,40 @@ export default async function managerRoutes(app: FastifyInstance) {
     return reply.send(result.dto)
   })
 
-  // GET /intel/manager/losses?date=&baselineMonths=&vendorCode= — Onde estou perdendo (E21)
-  app.get('/losses', { preHandler: [guard] }, async (request, reply) => {
-    const company = await resolveTenant(request, reply, 'query')
-    if (!company) return
-    const query = lossesQuerySchema.parse(request.query)
-    const anchorYmd = query.date ? compactYmd(query.date) : ymdSaoPaulo(new Date())
-    const scope = await scopeFor(request)
+  // GET /intel/manager/losses?date=&baselineMonths=&vendorCode= — Onde estou perdendo (E21).
+  // Cada combinação de filtros é uma geração nova: limite por usuário (plano 028)
+  app.get(
+    '/losses',
+    { preHandler: [guard, userRateLimit(6, '1 minute')] },
+    async (request, reply) => {
+      const company = await resolveTenant(request, reply, 'query')
+      if (!company) return
+      const query = lossesQuerySchema.parse(request.query)
+      const anchorYmd = query.date ? compactYmd(query.date) : ymdSaoPaulo(new Date())
+      const scope = await scopeFor(request)
 
-    // Gerente só pergunta pelos vendedores dele — vendedor de fora → 403
-    if (query.vendorCode && scope.kind === 'team') {
-      const seller = await prisma.user.findFirst({
-        where: { companyId: company.id, active: true, idVendProt: query.vendorCode },
-        select: { id: true, managerId: true },
-      })
-      const mine = seller && (seller.managerId === scope.managerId || seller.id === scope.managerId)
-      if (!mine) {
-        return reply.status(403).send({ message: 'Este vendedor não é da sua equipe' })
+      // Gerente só pergunta pelos vendedores dele — vendedor de fora → 403
+      if (query.vendorCode && scope.kind === 'team') {
+        const seller = await prisma.user.findFirst({
+          where: { companyId: company.id, active: true, idVendProt: query.vendorCode },
+          select: { id: true, managerId: true },
+        })
+        const mine =
+          seller && (seller.managerId === scope.managerId || seller.id === scope.managerId)
+        if (!mine) {
+          return reply.status(403).send({ message: 'Este vendedor não é da sua equipe' })
+        }
       }
-    }
 
-    return reply.send(
-      await buildLossesReport(company.id, scope, {
-        anchorYmd,
-        baselineMonths: query.baselineMonths,
-        vendorCode: query.vendorCode ?? null,
-      })
-    )
-  })
+      return reply.send(
+        await buildLossesReport(company.id, scope, {
+          anchorYmd,
+          baselineMonths: query.baselineMonths,
+          vendorCode: query.vendorCode ?? null,
+        })
+      )
+    }
+  )
 
   // GET /intel/manager/no-order-reasons?date=&range= — Por que não vendeu (E22)
   app.get('/no-order-reasons', { preHandler: [guard] }, async (request, reply) => {

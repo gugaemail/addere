@@ -1,5 +1,5 @@
 import type { Product } from '@addere/types'
-import { cartFromMix, parseMixParam } from '../orderPrefill'
+import { cartFromMix, mergeProducts, parseMixParam } from '../orderPrefill'
 
 function product(id: string, protheusCode: string | null, name: string, price: number): Product {
   return {
@@ -83,5 +83,26 @@ describe('cartFromMix', () => {
 
   it('mix vazio devolve carrinho vazio', () => {
     expect(cartFromMix([], CATALOG, null)).toEqual({ cart: [], missing: [] })
+  })
+})
+
+// Plano 036: o produto do mix que ficou fora dos 500 da lista é buscado por
+// código e juntado ao catálogo
+describe('mergeProducts', () => {
+  it('junta sem duplicar por id', () => {
+    const extra = [
+      product('id-sabao', 'P008', 'Sabão em Pó 1kg', 14.5),
+      product('id-feijao', 'P900', 'Feijão 1kg', 9.9),
+    ]
+    const merged = mergeProducts(CATALOG, extra)
+    expect(merged.map((p) => p.id)).toEqual(['id-arroz', 'id-sabao', 'id-sem-codigo', 'id-feijao'])
+  })
+
+  it('o cartFromMix sobre o catálogo juntado acha o código que faltava', () => {
+    expect(cartFromMix(['P900'], CATALOG, 'SP').missing).toEqual(['P900'])
+    const merged = mergeProducts(CATALOG, [product('id-feijao', 'P900', 'Feijão 1kg', 9.9)])
+    const { cart, missing } = cartFromMix(['P900'], merged, 'SP')
+    expect(missing).toEqual([])
+    expect(cart.map((i) => i.productId)).toEqual(['id-feijao'])
   })
 })

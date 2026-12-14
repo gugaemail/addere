@@ -3,9 +3,36 @@ import type { SyncSchedule } from '@addere/types'
 import { DEFAULT_SYNC_SCHEDULE } from '@addere/types'
 import { syncProducts } from './products.sync'
 import { syncCustomers } from './customers.sync'
+import {
+  anchoredInterv,
+  firstRunDelayMs,
+  FULL_AFTER_MIN,
+  lastOkSyncStart,
+  type SyncEntity,
+} from './interv'
 
-// Map: companyId → { products?: NodeJS.Timeout, customers?: NodeJS.Timeout }
-const timers = new Map<string, { products?: NodeJS.Timeout; customers?: NodeJS.Timeout }>()
+// Por empresa: o setInterval de cada entidade e, depois do boot, o setTimeout
+// do primeiro disparo (o *Kickoff), que retoma o horário já previsto
+interface CompanyTimers {
+  products?: NodeJS.Timeout
+  customers?: NodeJS.Timeout
+  productsKickoff?: NodeJS.Timeout
+  customersKickoff?: NodeJS.Timeout
+}
+
+const timers = new Map<string, CompanyTimers>()
+
+const ENTITIES: SyncEntity[] = ['products', 'customers']
+const ENTITY_LABEL: Record<SyncEntity, string> = { products: 'produtos', customers: 'clientes' }
+const KICKOFF_KEY = {
+  products: 'productsKickoff',
+  customers: 'customersKickoff',
+} as const satisfies Record<SyncEntity, keyof CompanyTimers>
+
+// Piso do primeiro disparo depois do boot, escalonado por empresa para não
+// disparar todas ao mesmo tempo
+const BOOT_FLOOR_MS = 60_000
+const BOOT_STAGGER_MS = 15_000
 
 // Guarda contra execuções sobrepostas: se um sync da empresa ainda está
 // rodando quando o intervalo dispara de novo, o novo disparo é ignorado
@@ -26,34 +53,68 @@ function runSafe(key: string, fn: () => Promise<unknown>) {
     .finally(() => running.delete(key))
 }
 
-export function applySchedule(companyId: string, schedule: SyncSchedule) {
+/**
+ * Um disparo do auto-sync: o INTERV é ancorado no último sync bom (plano 029),
+ * para que um buraco entre execuções (deploy, falha, demora) não perca
+ * alteração.
+ */
+function runEntity(companyId: string, entity: SyncEntity, schedule: SyncSchedule) {
+  runSafe(`${entity}/${companyId}`, async () => {
+    const now = new Date()
+    const last = await lastOkSyncStart(companyId, entity, now, FULL_AFTER_MIN)
+    const interv = anchoredInterv(schedule[entity].interv, last, now)
+    return entity === 'products'
+      ? syncProducts(companyId, 'autoSyncProducts', { interv })
+      : syncCustomers(companyId, 'autoSyncCustomers', { interv })
+  })
+}
+
+function clearEntity(entry: CompanyTimers, entity: SyncEntity) {
+  const kickoff = KICKOFF_KEY[entity]
+  if (entry[entity]) clearInterval(entry[entity])
+  if (entry[kickoff]) clearTimeout(entry[kickoff])
+  entry[entity] = undefined
+  entry[kickoff] = undefined
+}
+
+/**
+ * Liga (ou religa) o auto-sync da empresa. Sem `opts`, o primeiro disparo é
+ * depois de um intervalo inteiro — é o salvar da agenda no painel e a
+ * reativação da empresa. Com `firstDelayMs[entity]`, a entidade começa por um
+ * setTimeout desse atraso e só então liga o setInterval — é o boot, que
+ * retoma o horário que já estava previsto.
+ */
+export function applySchedule(
+  companyId: string,
+  schedule: SyncSchedule,
+  opts: { firstDelayMs?: Partial<Record<SyncEntity, number>> } = {}
+) {
   const entry = getEntry(companyId)
 
-  // Produtos
-  if (entry.products) clearInterval(entry.products)
-  entry.products = undefined
-  if (schedule.products.auto && schedule.products.scheduleMin > 0) {
-    const ms = schedule.products.scheduleMin * 60_000
-    entry.products = setInterval(
-      () => runSafe(`products/${companyId}`, () => syncProducts(companyId, 'autoSyncProducts')),
-      ms
-    )
-    console.log(
-      `[scheduler] Auto-sync produtos iniciado para ${companyId} (a cada ${schedule.products.scheduleMin} min, INTERV=${schedule.products.interv})`
-    )
-  }
+  for (const entity of ENTITIES) {
+    clearEntity(entry, entity)
+    const cfg = schedule[entity]
+    if (!cfg.auto || cfg.scheduleMin <= 0) continue
 
-  // Clientes
-  if (entry.customers) clearInterval(entry.customers)
-  entry.customers = undefined
-  if (schedule.customers.auto && schedule.customers.scheduleMin > 0) {
-    const ms = schedule.customers.scheduleMin * 60_000
-    entry.customers = setInterval(
-      () => runSafe(`customers/${companyId}`, () => syncCustomers(companyId, 'autoSyncCustomers')),
-      ms
-    )
+    const ms = cfg.scheduleMin * 60_000
+    const startInterval = () => {
+      entry[entity] = setInterval(() => runEntity(companyId, entity, schedule), ms)
+    }
+    const firstDelay = opts.firstDelayMs?.[entity]
+    if (firstDelay !== undefined) {
+      const kickoff = KICKOFF_KEY[entity]
+      entry[kickoff] = setTimeout(() => {
+        entry[kickoff] = undefined
+        runEntity(companyId, entity, schedule)
+        startInterval()
+      }, firstDelay)
+    } else {
+      startInterval()
+    }
+
+    const first = firstDelay !== undefined ? `, primeiro em ${Math.round(firstDelay / 1000)} s` : ''
     console.log(
-      `[scheduler] Auto-sync clientes iniciado para ${companyId} (a cada ${schedule.customers.scheduleMin} min, INTERV=${schedule.customers.interv})`
+      `[scheduler] Auto-sync ${ENTITY_LABEL[entity]} iniciado para ${companyId} (a cada ${cfg.scheduleMin} min, INTERV=${cfg.interv}${first})`
     )
   }
 }
@@ -61,8 +122,7 @@ export function applySchedule(companyId: string, schedule: SyncSchedule) {
 export function clearSchedule(companyId: string) {
   const entry = timers.get(companyId)
   if (!entry) return
-  if (entry.products) clearInterval(entry.products)
-  if (entry.customers) clearInterval(entry.customers)
+  for (const entity of ENTITIES) clearEntity(entry, entity)
   timers.delete(companyId)
 }
 
@@ -79,13 +139,33 @@ export async function initSchedulers() {
       products: { ...DEFAULT_SYNC_SCHEDULE.products, ...(s?.products ?? {}) },
       customers: { ...DEFAULT_SYNC_SCHEDULE.customers, ...(s?.customers ?? {}) },
     }
-    const hasAny =
-      (schedule.products.auto && schedule.products.scheduleMin > 0) ||
-      (schedule.customers.auto && schedule.customers.scheduleMin > 0)
-    if (hasAny) {
-      applySchedule(company.id, schedule)
-      started++
+    const enabled = ENTITIES.filter((e) => schedule[e].auto && schedule[e].scheduleMin > 0)
+    if (enabled.length === 0) continue
+
+    // O setInterval recomeçava do zero a cada boot: com deploys mais frequentes
+    // que a agenda, o auto-sync nunca rodava. O primeiro disparo agora respeita
+    // o horário previsto a partir do último sync bom (plano 029)
+    const floorMs = BOOT_FLOOR_MS + started * BOOT_STAGGER_MS
+    const firstDelayMs: Partial<Record<SyncEntity, number>> = {}
+    for (const entity of enabled) {
+      const { scheduleMin } = schedule[entity]
+      try {
+        const now = new Date()
+        const lookbackMin = Math.max(scheduleMin, FULL_AFTER_MIN)
+        const last = await lastOkSyncStart(company.id, entity, now, lookbackMin)
+        firstDelayMs[entity] = firstRunDelayMs(scheduleMin, last, now, floorMs)
+      } catch (err) {
+        // Erro ao ler o log de uma empresa não derruba as outras: fica o piso
+        console.error(
+          `[scheduler] Último sync de ${entity}/${company.id} ilegível, usando o piso:`,
+          (err as Error).message
+        )
+        firstDelayMs[entity] = floorMs
+      }
     }
+
+    applySchedule(company.id, schedule, { firstDelayMs })
+    started++
   }
 
   console.log(`[scheduler] initSchedulers: ${started} empresa(s) com auto-sync ativo`)

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import type { SyncQueueItem, SyncStatus } from '../types/sync'
+import { saoPauloYmd } from '../utils/calendar'
 
 function generateId(): string {
   const bytes = new Uint8Array(16)
@@ -15,6 +16,30 @@ function generateId(): string {
   bytes[8] = (bytes[8] & 0x3f) | 0x80
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+// Enviados ficam 7 dias na lista "Sincronizados" (plano 030); antes a fila só
+// crescia, e o persist regravava tudo a cada mudança
+const SYNCED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * Visita de hoje (dia de São Paulo) fica na fila mesmo enviada: é ela que
+ * marca a parada como "Visitado" na Rota (visitMarksByItem). Sem ela o
+ * "Cheguei" voltava e gerava visita em dobro.
+ */
+function isTodayVisit(item: SyncQueueItem, today: string): boolean {
+  return item.type === 'visit' && saoPauloYmd(new Date(item.createdAt)) === today
+}
+
+/** Tira os enviados há mais de 7 dias; nunca toca item que não foi enviado */
+export function pruneSyncedQueue(queue: SyncQueueItem[], now: Date): SyncQueueItem[] {
+  const today = saoPauloYmd(now)
+  const cutoff = now.getTime() - SYNCED_RETENTION_MS
+  return queue.filter((item) => {
+    if (item.status !== 'synced' || isTodayVisit(item, today)) return true
+    const syncedAt = new Date(item.syncedAt ?? item.createdAt).getTime()
+    return !(syncedAt < cutoff)
+  })
 }
 
 interface SyncStoreState {
@@ -42,8 +67,15 @@ interface SyncStoreState {
    */
   requeue: (id: string, error: string) => void
   setNetworkAvailable: (available: boolean) => void
+  /** Botão "Limpar sincronizados": tira os enviados, menos as visitas de hoje */
   clearSynced: () => void
-  /** Tira um item da fila de vez — a tela só oferece para o que não é pedido */
+  /** Tira os enviados há mais de 7 dias (visitas de hoje ficam) — plano 030 */
+  pruneSynced: (now?: Date) => void
+  /**
+   * Tira um item da fila de vez — a tela oferece para o que o app parou de
+   * tentar; no pedido, com confirmação explícita de que ele não foi gravado
+   * (plano 030)
+   */
   discardItem: (id: string) => void
   setIsSyncing: (value: boolean) => void
   setLastSyncAt: (at: string) => void
@@ -140,7 +172,19 @@ export const useSyncStore = create<SyncStoreState>()(
       setNetworkAvailable: (available) => set({ networkAvailable: available }),
 
       clearSynced: () =>
-        set((s) => ({ queue: s.queue.filter((item) => item.status !== 'synced') })),
+        set((s) => {
+          const today = saoPauloYmd()
+          return {
+            queue: s.queue.filter((item) => item.status !== 'synced' || isTodayVisit(item, today)),
+          }
+        }),
+
+      // Sem nada a podar, nem chama o set: o persist regravaria a fila inteira
+      pruneSynced: (now = new Date()) => {
+        const { queue } = get()
+        const pruned = pruneSyncedQueue(queue, now)
+        if (pruned.length !== queue.length) set({ queue: pruned })
+      },
 
       discardItem: (id) => set((s) => ({ queue: s.queue.filter((item) => item.id !== id) })),
 
@@ -162,13 +206,16 @@ export const useSyncStore = create<SyncStoreState>()(
       // sem este reset ele nunca mais entraria no filtro de processamento
       onRehydrateStorage: () => (state) => {
         if (!state) return
-        state.queue = state.queue
-          // Itens de antes da fila ter dono não têm como ser atribuídos a
-          // ninguém — ficariam invisíveis para sempre
-          .filter((item) => item.userId)
-          .map((item) =>
-            item.status === 'syncing' ? { ...item, status: 'pending' as SyncStatus } : item
-          )
+        state.queue = pruneSyncedQueue(
+          state.queue
+            // Itens de antes da fila ter dono não têm como ser atribuídos a
+            // ninguém — ficariam invisíveis para sempre
+            .filter((item) => item.userId)
+            .map((item) =>
+              item.status === 'syncing' ? { ...item, status: 'pending' as SyncStatus } : item
+            ),
+          new Date()
+        )
       },
     }
   )

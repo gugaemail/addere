@@ -10,8 +10,14 @@ import { CONTRATADA } from '@addere/types'
 // O resumo escondido (preheader) usa só display:none, sem cor transparente nem
 // opacity: cor igual ao fundo acerta o HTML_FONT_LOW_CONTRAST do SpamAssassin.
 //
-// Sem imagem de propósito: muitos clientes bloqueiam imagem por padrão, e o
-// logo vira um quadrado vazio. A marca vai em texto.
+// O padrão da marca é o dos e-mails do site (sites/addere/email-template.html)
+// e do relatório semanal: cabeçalho azul-marinho com o símbolo e o nome, e o
+// título em branco; o botão é o do site, ciano com texto azul-marinho.
+//
+// O símbolo é o logo oficial publicado no site, num quadrado branco como o
+// ícone do app: direto sobre o marinho, os braços escuros do logo somem. Quem
+// bloqueia imagem perde só o símbolo: o nome Addere vem em texto ao lado, e o
+// alt fica vazio para não repetir o nome.
 
 // Os tokens de apps/web/src/lib/brand-tokens.ts (BRAND e EMAIL_PALETTE): a API
 // não importa do web, e e-mail não lê classe Tailwind nem variável CSS
@@ -26,7 +32,19 @@ const COLORS = {
   textBody: '#334155',
   textSecondary: '#475569',
   muted: '#64748B',
+  // Sobre o azul-marinho, em cor sólida (o Outlook não lê rgba): a camada de
+  // superfície do modo escuro do site para a linha, e o ciano a 12% e a 28%
+  // sobre o marinho para a etiqueta, como no email-template.html do site
+  navyLine: '#1E3A72',
+  tagBg: '#10335B',
+  tagBorder: '#154C79',
 } as const
+
+/**
+ * O logo oficial (sites/addere/assets/logo), já no ar no domínio do remetente.
+ * É o addere-mark.png em 180 px: 14,6 KB contra 154 KB, exibido em 28 px.
+ */
+const LOGO_URL = 'https://addere.com.br/assets/logo/apple-touch-180.png'
 
 const FONT_BODY = "Inter, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 const FONT_HEADING = "'Plus Jakarta Sans', Inter, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
@@ -56,7 +74,9 @@ export function htmlToText(html: string): string {
 export interface EmailContent {
   /** Resumo que a caixa de entrada mostra ao lado do assunto (texto puro) */
   preheader: string
-  /** Título do corpo (texto puro) */
+  /** Etiqueta do assunto no cabeçalho, como "Contrato" (texto puro, curta) */
+  tag?: string
+  /** Título do cabeçalho (texto puro) */
   heading: string
   /** Parágrafos em HTML seguro: quem chama já escapou o que veio do banco */
   paragraphs: string[]
@@ -98,11 +118,13 @@ function detailsHtml(rows: Array<[string, string]>): string {
 function actionHtml(action: { label: string; url: string }): string {
   const url = escapeHtml(action.url)
   // Botão "à prova de bala": a célula pintada leva a cor mesmo no Outlook, que
-  // ignora padding e border-radius no <a>
+  // ignora padding e border-radius no <a>. O do site: ciano com texto
+  // azul-marinho (texto sobre o ciano nunca é branco, pelo design system).
+  // O link de reserva fica no azul primário: ciano sobre branco não se lê.
   return (
     `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 16px;">` +
-    `<tr><td align="center" bgcolor="${COLORS.primary}" style="border-radius:10px;background:${COLORS.primary};">` +
-    `<a href="${url}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:${FONT_BODY};font-size:15px;line-height:20px;font-weight:600;color:${COLORS.white};text-decoration:none;border-radius:10px;">${escapeHtml(action.label)}</a>` +
+    `<tr><td align="center" bgcolor="${COLORS.accent}" style="border-radius:10px;background:${COLORS.accent};">` +
+    `<a href="${url}" target="_blank" style="display:inline-block;padding:14px 32px;font-family:${FONT_BODY};font-size:15px;line-height:20px;font-weight:700;letter-spacing:-0.15px;color:${COLORS.navy};text-decoration:none;border-radius:10px;">${escapeHtml(action.label)}</a>` +
     `</td></tr></table>` +
     `<p style="margin:0 0 24px;font-family:${FONT_BODY};font-size:12px;line-height:18px;color:${COLORS.muted};">` +
     `Se o botão não abrir, copie e cole este endereço no navegador:<br>` +
@@ -110,30 +132,62 @@ function actionHtml(action: { label: string; url: string }): string {
   )
 }
 
-function footerHtml(reason: string): string {
+function headerHtml(c: EmailContent): string {
+  const logo =
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>` +
+    `<td valign="middle" bgcolor="${COLORS.white}" style="padding:6px;background:${COLORS.white};border-radius:10px;"><img src="${LOGO_URL}" width="28" height="28" alt="" style="display:block;width:28px;height:28px;border:0;outline:none;text-decoration:none;"></td>` +
+    `<td valign="middle" style="padding-left:12px;font-family:${FONT_HEADING};font-size:20px;line-height:28px;font-weight:800;letter-spacing:-0.4px;color:${COLORS.white};">Addere</td>` +
+    `</tr></table>`
+  // A legenda em caixa alta é o único uso de maiúsculas do design system
+  const tag = c.tag
+    ? `<td align="right" valign="middle" style="padding-left:12px;">` +
+      `<span style="display:inline-block;padding:4px 12px;background:${COLORS.tagBg};border:1px solid ${COLORS.tagBorder};border-radius:999px;font-family:${FONT_BODY};font-size:11px;line-height:16px;font-weight:600;letter-spacing:0.66px;text-transform:uppercase;white-space:nowrap;color:${COLORS.accent};">${escapeHtml(c.tag)}</span>` +
+      `</td>`
+    : ''
+  return (
+    `<tr><td bgcolor="${COLORS.navy}" style="padding:28px 32px 32px;background:${COLORS.navy};border-radius:16px 16px 0 0;">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td valign="middle">${logo}</td>${tag}</tr></table>` +
+    `<h1 style="margin:24px 0 0;padding:24px 0 0;border-top:1px solid ${COLORS.navyLine};font-family:${FONT_HEADING};font-size:24px;line-height:32px;font-weight:700;letter-spacing:-0.5px;color:${COLORS.white};">${escapeHtml(c.heading)}</h1>` +
+    `</td></tr>` +
+    // A faixa do azul ao ciano: o gradiente da marca, com o azul de reserva
+    `<tr><td height="4" bgcolor="${COLORS.primary}" style="height:4px;line-height:4px;font-size:0;background:${COLORS.primary};background-image:linear-gradient(90deg,${COLORS.primary},${COLORS.accent});">&nbsp;</td></tr>`
+  )
+}
+
+function reasonHtml(reason: string): string {
+  return (
+    `<tr><td bgcolor="${COLORS.surface}" style="padding:16px 32px;background:${COLORS.surface};border-top:1px solid ${COLORS.border};border-radius:0 0 16px 16px;">` +
+    `<p style="margin:0;font-family:${FONT_BODY};font-size:12px;line-height:18px;color:${COLORS.muted};">${escapeHtml(reason)}</p>` +
+    `</td></tr>`
+  )
+}
+
+function footerHtml(): string {
   const contato = escapeHtml(CONTRATADA.emailContato)
   const lines = [
-    escapeHtml(reason),
     `Dúvidas: responda este e-mail ou escreva para <a href="mailto:${contato}" style="color:${COLORS.primary};text-decoration:none;">${contato}</a>.`,
-    `${escapeHtml(CONTRATADA.razaoSocial)} · CNPJ ${escapeHtml(CONTRATADA.cnpj)}<br>${escapeHtml(CONTRATADA.endereco)}`,
+    // O CNPJ não quebra no hífen na tela estreita do celular
+    `${escapeHtml(CONTRATADA.razaoSocial)} · CNPJ <span style="white-space:nowrap;">${escapeHtml(CONTRATADA.cnpj)}</span><br>${escapeHtml(CONTRATADA.endereco)}`,
   ]
   return lines
     .map(
       (l) =>
-        `<p style="margin:0 0 8px;font-family:${FONT_BODY};font-size:12px;line-height:18px;color:${COLORS.muted};">${l}</p>`
+        `<p style="margin:0 0 8px;font-family:${FONT_BODY};font-size:12px;line-height:18px;color:${COLORS.muted};text-align:center;">${l}</p>`
     )
     .join('')
 }
 
 function renderHtml(c: EmailContent): string {
   const body = [
-    `<h1 style="margin:0 0 16px;font-family:${FONT_HEADING};font-size:20px;line-height:28px;font-weight:700;color:${COLORS.navy};">${escapeHtml(c.heading)}</h1>`,
     ...c.paragraphs.map(paragraphHtml),
     c.details?.length ? detailsHtml(c.details) : '',
     c.action ? actionHtml(c.action) : '',
     ...(c.closing ?? []).map(paragraphHtml),
   ].join('')
 
+  // As fontes da marca: o Apple Mail e o iOS carregam; o Gmail fica no Arial e
+  // no Roboto da pilha. O Outlook do Windows não pode ver o <link>: com fonte
+  // da web na pilha ele cai no Times New Roman, por isso a regra só dele.
   return `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -142,20 +196,22 @@ function renderHtml(c: EmailContent): string {
 <meta name="color-scheme" content="light">
 <meta name="supported-color-schemes" content="light">
 <title>${escapeHtml(c.heading)}</title>
+<!--[if !mso]><!--><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet"><!--<![endif]-->
+<!--[if mso]><style>body,table,td,p,a,h1,span{font-family:'Segoe UI',Arial,sans-serif !important;}</style><![endif]-->
 </head>
 <body style="margin:0;padding:0;background:${COLORS.surface};">
 <div style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;">${escapeHtml(c.preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${COLORS.surface}" style="background:${COLORS.surface};">
 <tr><td align="center" style="padding:32px 16px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
-<tr><td style="padding:0 4px 16px;font-family:${FONT_HEADING};font-size:22px;line-height:28px;font-weight:800;color:${COLORS.navy};letter-spacing:-0.3px;">Addere<span style="color:${COLORS.accent};">.</span></td></tr>
 <tr><td bgcolor="${COLORS.white}" style="background:${COLORS.white};border:1px solid ${COLORS.border};border-radius:16px;overflow:hidden;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-<tr><td height="4" bgcolor="${COLORS.primary}" style="height:4px;line-height:4px;font-size:0;background:${COLORS.primary};background-image:linear-gradient(90deg,${COLORS.primary},${COLORS.accent});border-radius:16px 16px 0 0;">&nbsp;</td></tr>
+${headerHtml(c)}
 <tr><td style="padding:32px 32px 16px;">${body}</td></tr>
+${reasonHtml(c.reason)}
 </table>
 </td></tr>
-<tr><td style="padding:24px 4px 0;">${footerHtml(c.reason)}</td></tr>
+<tr><td style="padding:24px 16px 0;">${footerHtml()}</td></tr>
 </table>
 </td></tr>
 </table>

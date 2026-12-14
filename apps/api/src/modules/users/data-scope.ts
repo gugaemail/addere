@@ -78,7 +78,9 @@ export async function customerWhere(
     ]
     return { vendorCode: { in: vendorCodes } }
   }
-  return scope.vendorCode ? { vendorCode: scope.vendorCode } : {}
+  // Sem código Protheus não há carteira: o vendedor não vê cliente nenhum
+  // (antes via a empresa inteira — plano 024). Igual ao 'team' sem equipe.
+  return scope.vendorCode ? { vendorCode: scope.vendorCode } : { vendorCode: { in: [] } }
 }
 
 /**

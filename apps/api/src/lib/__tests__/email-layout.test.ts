@@ -51,6 +51,36 @@ describe('renderEmail', () => {
     expect(text).toContain('Ler e aceitar:\nhttps://admin.addere.com.br/contrato/1?a=1&b=2')
   })
 
+  it('cabeçalho da marca: logo oficial do site, nome em texto e título', () => {
+    const { html } = renderEmail(content)
+    expect(html).toContain('src="https://addere.com.br/assets/logo/apple-touch-180.png"')
+    // alt vazio: o nome já vem em texto ao lado do símbolo
+    expect(html).toMatch(/<img [^>]*alt=""/)
+    expect(html).toMatch(/>Addere<\/td>/)
+    expect(html).toMatch(/<h1 [^>]*>Contrato &lt;para&gt; o seu aceite<\/h1>/)
+  })
+
+  it('etiqueta escapada no cabeçalho, e nada dela quando não vem', () => {
+    expect(renderEmail({ ...content, tag: 'Contrato <novo>' }).html).toContain(
+      '>Contrato &lt;novo&gt;</span>'
+    )
+    expect(renderEmail(content).html).not.toContain('text-transform:uppercase')
+  })
+
+  it('botão do site: ciano com texto azul-marinho', () => {
+    const { html } = renderEmail(content)
+    expect(html).toContain('<td align="center" bgcolor="#29BEFF"')
+    expect(html).toMatch(
+      /<a href="https:\/\/admin\.addere\.com\.br\/contrato\/1[^"]*"[^>]*color:#0D2045;/
+    )
+  })
+
+  it('o Outlook do Windows não vê o link das fontes', () => {
+    const { html } = renderEmail(content)
+    expect(html).toContain('<!--[if !mso]><!--><link href="https://fonts.googleapis.com/')
+    expect(html).toContain('<!--[if mso]><style>')
+  })
+
   it('sem quadro e sem botão, nada sobra deles', () => {
     const { html, text } = renderEmail({ ...content, details: undefined, action: undefined })
     expect(html).not.toContain('Se o botão não abrir')

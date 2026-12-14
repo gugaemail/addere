@@ -6,10 +6,22 @@ vi.mock('@addere/db', async () => (await import('../../../test-utils/prisma-mock
 
 // A paginação real chama o Protheus; aqui ela só aplica o mapRecord às linhas
 const rawRows: Record<string, unknown>[] = []
+const bodyExtra: Record<string, unknown> = {}
+// A paginação parou no teto com a fonte ainda mandando registros (plano 027)
+const cut = { truncated: false }
 vi.mock('../paginated-fetch', () => ({
-  fetchPaginated: async (opts: { mapRecord: (raw: Record<string, unknown>) => unknown }) => {
+  fetchPaginated: async (opts: {
+    bodyExtra: Record<string, unknown>
+    mapRecord: (raw: Record<string, unknown>) => unknown
+  }) => {
+    Object.assign(bodyExtra, opts.bodyExtra)
     const records = rawRows.map(opts.mapRecord).filter((r) => r !== null)
-    return { records, totalRecords: records.length, totalFetched: records.length }
+    return {
+      records,
+      totalRecords: records.length,
+      totalFetched: records.length,
+      truncated: cut.truncated,
+    }
   },
 }))
 vi.mock('../protheus-logger', () => ({ logProtheusCall: async () => undefined }))
@@ -24,6 +36,8 @@ import { syncCustomers } from '../customers.sync'
 beforeEach(() => {
   resetPrismaMock()
   rawRows.length = 0
+  cut.truncated = false
+  for (const key of Object.keys(bodyExtra)) delete bodyExtra[key]
   prismaMock.company.findUniqueOrThrow.mockResolvedValue({
     id: 'c1',
     apiCliente: 'https://erp.example.com/clientes',
@@ -54,5 +68,51 @@ describe('syncCustomers', () => {
     expect(blocked.update).toMatchObject({ msblql: '1', active: true })
     const released = upsertArgsFor('000002')
     expect(released.update).toMatchObject({ msblql: '2', active: true })
+  })
+
+  it('agenda antiga sem a chave customers usa INTERV 0', async () => {
+    prismaMock.company.findUniqueOrThrow.mockResolvedValue({
+      id: 'c1',
+      apiCliente: 'https://erp.example.com/clientes',
+      syncSchedule: { products: { interv: 30, scheduleMin: 0, auto: false } },
+    })
+    await syncCustomers('c1')
+    expect(bodyExtra.INTERV).toBe(0)
+  })
+
+  it('carga cortada no teto não grava nada (plano 027)', async () => {
+    cut.truncated = true
+    rawRows.push({ A1_COD: '000001', A1_LOJA: '01', A1_NOME: 'CLIENTE LTDA' })
+
+    await expect(syncCustomers('c1')).rejects.toThrow('A apiCliente passou de 1 registros')
+    expect(prismaMock.customer.upsert).not.toHaveBeenCalled()
+  })
+})
+
+describe('syncCustomers — INTERV (plano 029)', () => {
+  beforeEach(() => {
+    prismaMock.company.findUniqueOrThrow.mockResolvedValue({
+      id: 'c1',
+      apiCliente: 'https://erp.example.com/clientes',
+      syncSchedule: {
+        products: { interv: 0, scheduleMin: 0, auto: false },
+        customers: { interv: 30, scheduleMin: 30, auto: true },
+      },
+    })
+  })
+
+  it('full (o botão do painel) é a carga completa e ignora a agenda', async () => {
+    await syncCustomers('c1', 'syncCustomers', { full: true })
+    expect(bodyExtra.INTERV).toBe(0)
+  })
+
+  it('sem opts vale o INTERV da agenda', async () => {
+    await syncCustomers('c1')
+    expect(bodyExtra.INTERV).toBe(30)
+  })
+
+  it('o INTERV calculado pelo auto-sync vence o da agenda', async () => {
+    await syncCustomers('c1', 'autoSyncCustomers', { interv: 47 })
+    expect(bodyExtra.INTERV).toBe(47)
   })
 })

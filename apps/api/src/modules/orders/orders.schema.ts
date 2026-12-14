@@ -24,6 +24,9 @@ export const createOrderSchema = z.object({
       })
     )
     .min(1, { message: 'O pedido deve ter ao menos um item' }),
+  // Id gerado no app uma vez por pedido (plano 026): o reenvio pela fila
+  // devolve o pedido já criado em vez de criar outro
+  clientRequestId: z.string().uuid({ message: 'Identificador do pedido inválido' }).optional(),
 })
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>

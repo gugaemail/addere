@@ -6,6 +6,7 @@
 // Decimal. Aqui nada é somado de novo: Number() só no mapeamento para o
 // gráfico, porque o recharts precisa de número. O texto usa formatBrl.
 import {
+  SAO_PAULO_TZ,
   civilDaySaoPaulo,
   formatBillingDate,
   type BillingDashboardDto,
@@ -185,7 +186,7 @@ let timeFormatter: Intl.DateTimeFormat | null = null
 /** Instante ISO → 'HH:MM' no horário de Brasília ("Atualizado às …") */
 export function timeInSaoPaulo(iso: string): string {
   timeFormatter ??= new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Sao_Paulo',
+    timeZone: SAO_PAULO_TZ,
     hour: '2-digit',
     minute: '2-digit',
   })

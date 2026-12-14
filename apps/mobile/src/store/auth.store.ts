@@ -14,6 +14,12 @@ let sessionEpoch = 0
 const openEpoch = () => sessionEpoch
 const epochIsCurrent = (epoch: number) => epoch === sessionEpoch
 
+// Uma renovação de sessão por vez (plano 030): a API rotaciona o refresh
+// token apagando o velho, e quem perdia a corrida (hidratação, interceptor,
+// biometria) levava 401 e derrubava a sessão. Chamadas paralelas da mesma
+// época recebem a mesma promessa.
+let refreshInFlight: { epoch: number; promise: Promise<string> } | null = null
+
 const TOKEN_KEY = 'addere_access_token'
 const USER_KEY = 'addere_user'
 export const REFRESH_TOKEN_KEY = 'addere_refresh_token'
@@ -133,47 +139,54 @@ export const useAuthStore = create<AuthState>((set) => ({
   // Única implementação de refresh do app — usada pelo interceptor de 401,
   // pela hidratação no boot e pelo login biométrico.
   // Tenta via cookie (sessão ativa) e cai para o refresh token do SecureStore.
-  refreshSession: async () => {
+  refreshSession: () => {
+    if (refreshInFlight && epochIsCurrent(refreshInFlight.epoch)) return refreshInFlight.promise
     const epoch = openEpoch()
-    const storedRefreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY)
+    const promise = (async () => {
+      const storedRefreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY)
 
-    const tryRefresh = async (body: Record<string, string> = {}) => {
-      const { data } = await axios.post(`${env.apiUrl}/auth/refresh`, body, {
-        withCredentials: true,
-        timeout: 8000,
-        // O RN guarda o cookie de sessão e o envia junto; sem este header a API
-        // trata a chamada como possível CSRF e devolve 403 (o que derrubava a
-        // sessão no boot do app).
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
-      })
-      return data as { accessToken: string; refreshToken: string }
-    }
-
-    let data: { accessToken: string; refreshToken: string }
-    try {
-      data = await tryRefresh()
-    } catch (cookieErr) {
-      const e = cookieErr as { response?: unknown }
-      if (storedRefreshToken && e.response) {
-        // Cookie recusado/ausente: tenta com o refresh token do SecureStore
-        data = await tryRefresh({ refreshToken: storedRefreshToken })
-      } else {
-        throw cookieErr
+      const tryRefresh = async (body: Record<string, string> = {}) => {
+        const { data } = await axios.post(`${env.apiUrl}/auth/refresh`, body, {
+          withCredentials: true,
+          timeout: 8000,
+          // O RN guarda o cookie de sessão e o envia junto; sem este header a API
+          // trata a chamada como possível CSRF e devolve 403 (o que derrubava a
+          // sessão no boot do app).
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        })
+        return data as { accessToken: string; refreshToken: string }
       }
-    }
 
-    // Sessão encerrada no meio do refresh (logout, 401, biometria recusada):
-    // devolve o token para quem pediu, mas não o grava. Escrever aqui deixava
-    // um access token órfão no keychain — sem o usuário, que clearAuth apagou —
-    // e no boot seguinte o app subia meio logado.
-    if (!epochIsCurrent(epoch)) return data.accessToken
+      let data: { accessToken: string; refreshToken: string }
+      try {
+        data = await tryRefresh()
+      } catch (cookieErr) {
+        const e = cookieErr as { response?: unknown }
+        if (storedRefreshToken && e.response) {
+          // Cookie recusado/ausente: tenta com o refresh token do SecureStore
+          data = await tryRefresh({ refreshToken: storedRefreshToken })
+        } else {
+          throw cookieErr
+        }
+      }
 
-    await Promise.all([
-      SecureStore.setItemAsync(TOKEN_KEY, data.accessToken),
-      SecureStore.setItemAsync(REFRESH_TOKEN_KEY, data.refreshToken),
-    ])
-    set({ accessToken: data.accessToken })
-    return data.accessToken
+      // Sessão encerrada no meio do refresh (logout, 401, biometria recusada):
+      // devolve o token para quem pediu, mas não o grava. Escrever aqui deixava
+      // um access token órfão no keychain — sem o usuário, que clearAuth apagou —
+      // e no boot seguinte o app subia meio logado.
+      if (!epochIsCurrent(epoch)) return data.accessToken
+
+      await Promise.all([
+        SecureStore.setItemAsync(TOKEN_KEY, data.accessToken),
+        SecureStore.setItemAsync(REFRESH_TOKEN_KEY, data.refreshToken),
+      ])
+      set({ accessToken: data.accessToken })
+      return data.accessToken
+    })().finally(() => {
+      if (refreshInFlight?.promise === promise) refreshInFlight = null
+    })
+    refreshInFlight = { epoch, promise }
+    return promise
   },
 
   // Chamado uma vez no boot do app para restaurar sessão salva

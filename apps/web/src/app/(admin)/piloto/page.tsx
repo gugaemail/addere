@@ -4,7 +4,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { useMemo, useState, Suspense } from 'react'
 import { LineChart, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } from 'recharts'
-import axios from 'axios'
 import {
   ArrowLeft,
   BarChart2,
@@ -20,7 +19,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import { api, getAccessToken } from '@/lib/api'
+import { api } from '@/lib/api'
 import { BRAND } from '@/lib/brand-tokens'
 import { cn, formatDate } from '@/lib/utils'
 import { Badge } from '@/components/ui/Badge'
@@ -293,12 +292,8 @@ function PilotDetail({ pilotId }: { pilotId: string }) {
 
   const { data, isLoading, isError } = useQuery<PilotDashboardMetrics>({
     queryKey: ['pilot-metrics', pilotId],
-    queryFn: () =>
-      axios
-        .get(`/api/pilot/${pilotId}/metrics`, {
-          headers: { Authorization: `Bearer ${getAccessToken()}` },
-        })
-        .then((r) => r.data),
+    // Plano 040: as métricas vêm da API (o painel não fala mais com o banco)
+    queryFn: () => api.get(`/admin/pilots/${pilotId}/metrics`).then((r) => r.data),
     refetchInterval: 5 * 60 * 1000,
   })
 
@@ -397,8 +392,8 @@ function PilotDetail({ pilotId }: { pilotId: string }) {
 
   async function handleExport() {
     const since = new Date(pilot.startDate).toISOString().slice(0, 10)
-    const res = await axios.get(`/api/pilot/${pilotId}/export?since=${since}`, {
-      headers: { Authorization: `Bearer ${getAccessToken()}` },
+    const res = await api.get(`/admin/pilots/${pilotId}/export`, {
+      params: { since },
       responseType: 'blob',
     })
     const url = URL.createObjectURL(res.data as Blob)

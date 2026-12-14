@@ -18,6 +18,10 @@ const inter = Inter({
   display: 'swap',
 })
 
+// nonce da CSP muda a cada requisição (plano 044): página pré-renderizada no
+// build sairia sem nonce e o navegador bloquearia os scripts
+export const dynamic = 'force-dynamic'
+
 export const metadata: Metadata = {
   title: 'Addere Admin',
   description: 'Painel administrativo Addere ERP Mobile',

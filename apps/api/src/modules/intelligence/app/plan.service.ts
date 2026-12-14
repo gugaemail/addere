@@ -95,6 +95,7 @@ export async function buildPlanDto(
   const customers = await prisma.customer.findMany({
     where: { companyId, protheusCode: { in: plan.items.map((i) => i.customerCode) } },
     select: {
+      id: true,
       protheusCode: true,
       loja: true,
       name: true,
@@ -116,6 +117,7 @@ export async function buildPlanDto(
         customerCode: item.customerCode,
         loja: item.loja,
         customerName: customer?.name ?? item.customerCode,
+        customerId: customer?.id ?? null,
         customerAddress: customer
           ? // Com a UF: sem ela "Av Niterói, 88, Medianeira" pode cair em outro estado
             [customer.address, [customer.municipio, customer.uf].filter(Boolean).join(' - ')]

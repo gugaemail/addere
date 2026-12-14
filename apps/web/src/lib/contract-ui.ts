@@ -7,6 +7,7 @@ import type {
   TemplateIssueType,
 } from '@addere/types'
 import type { BadgeVariant } from './billing-ui'
+import { SAO_PAULO_TZ } from '@addere/types'
 
 export const DOCUMENT_KIND_SHORT: Record<ContractDocumentKind, string> = {
   CONTRACT: 'Contrato',
@@ -52,7 +53,7 @@ let brasiliaSeconds: Intl.DateTimeFormat | null = null
 export function formatDateTimeBrasilia(iso: string, withSeconds = false): string {
   if (withSeconds) {
     brasiliaSeconds ??= new Intl.DateTimeFormat('pt-BR', {
-      timeZone: 'America/Sao_Paulo',
+      timeZone: SAO_PAULO_TZ,
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
@@ -63,7 +64,7 @@ export function formatDateTimeBrasilia(iso: string, withSeconds = false): string
     return brasiliaSeconds.format(new Date(iso))
   }
   brasilia ??= new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Sao_Paulo',
+    timeZone: SAO_PAULO_TZ,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',

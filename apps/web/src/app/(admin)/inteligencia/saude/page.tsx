@@ -21,6 +21,9 @@ import {
   needsActiveCompany,
 } from '@/lib/intel-helpers'
 import { SelectCompanyNotice } from '@/components/intel/SelectCompanyNotice'
+import { SAO_PAULO_TZ } from '@addere/types'
+import { formatDateTimeBrasilia } from '@/lib/contract-ui'
+import { formatDate } from '@/lib/utils'
 
 const JOB_LABELS: Record<string, string> = {
   NIGHTLY: 'Noturno completo',
@@ -148,7 +151,7 @@ export default function SaudePage() {
     {
       key: 'startedAt',
       header: 'Início',
-      render: (r) => new Date(r.startedAt).toLocaleString('pt-BR'),
+      render: (r) => formatDateTimeBrasilia(r.startedAt, true),
     },
     {
       key: 'error',
@@ -200,7 +203,7 @@ export default function SaudePage() {
         <StatCard label="Dados saudáveis" value={`${data.healthyPct}%`} accent={data.healthyPct >= 90 ? 'success' : 'brand'} />
         <StatCard
           label="Próximo sync"
-          value={data.nextSyncAt ? new Date(data.nextSyncAt).toLocaleString('pt-BR', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '—'}
+          value={data.nextSyncAt ? new Date(data.nextSyncAt).toLocaleString('pt-BR', { timeZone: SAO_PAULO_TZ, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '—'}
           text
         />
         <StatCard label="Clientes sem cidade" value={`${data.customersWithoutCity.count} (${data.customersWithoutCity.pct}%)`} text />
@@ -246,7 +249,7 @@ export default function SaudePage() {
             {data.syncCursors.map((c) => (
               <p key={c.name} className="mt-1 text-xs text-[var(--text-secondary)]">
                 {CONTRACT_LABELS[c.name] ?? c.name}: lido até {stampLabel(c.stamp)} · carga
-                completa {c.lastFullAt ? new Date(c.lastFullAt).toLocaleDateString('pt-BR') : '—'}
+                completa {c.lastFullAt ? formatDate(c.lastFullAt) : '—'}
               </p>
             ))}
           </div>

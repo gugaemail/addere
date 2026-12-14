@@ -85,6 +85,7 @@ export async function sendLlmBudgetAlert(alert: BudgetAlert): Promise<SendOutcom
     to: settings?.notifyEmail ? [settings.notifyEmail] : [],
     subject: budgetAlertSubject(alert.level, companyName),
     ...renderEmail({
+      tag: 'Custo de IA',
       preheader:
         alert.level === 100
           ? `${companyName} atingiu o orçamento de IA do mês: o agente pausou.`

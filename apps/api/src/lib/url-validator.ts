@@ -1,67 +1,115 @@
 // Valida URLs de endpoints Protheus para evitar SSRF (Server-Side Request Forgery).
-// Bloqueia IPs privados, loopback e metadados de cloud antes de qualquer chamada HTTP.
-// Inclui resolução DNS para prevenir DNS rebinding.
+// As URLs são gravadas pelo ADMIN do cliente e o servidor faz POST nelas: só
+// endereço público passa. As faixas vêm do classifyIp (fonte única, plano 019),
+// o DNS é consultado por inteiro e a falha recusa, e a conexão usa o
+// safeLookup, presa aos endereços públicos validados — sem rebinding entre a
+// validação e o connect (plano 035).
+//
+// As mensagens nunca trazem o endereço nem o IP: o log de chamadas já tem o
+// endpointKey, e o texto aparece na tela de teste do painel.
 
-import { promises as dns } from 'dns'
+import {
+  lookup as dnsLookup,
+  promises as dnsPromises,
+  type LookupAddress,
+  type LookupAllOptions,
+  type LookupOptions,
+} from 'node:dns'
+import { isIP } from 'node:net'
+import { classifyIp } from './ip-class'
 
-const BLOCKED_HOSTS = new Set([
-  'localhost',
-  'metadata.internal', // GCP
-  '169.254.169.254', // AWS/Azure/GCP IMDS
-  '[::1]',
-])
+// Nomes que resolvem para a própria máquina ou para o serviço de metadados da
+// nuvem, qualquer que seja o DNS
+const BLOCKED_NAMES = new Set(['localhost', 'metadata.internal', 'metadata.google.internal'])
 
-// Prefixos de IP privado/reservado em notação decimal
-const PRIVATE_IP_PATTERNS = [
-  /^127\./, // loopback
-  /^10\./, // RFC 1918
-  /^192\.168\./, // RFC 1918
-  /^172\.(1[6-9]|2\d|3[01])\./, // RFC 1918 172.16–172.31
-  /^169\.254\./, // link-local / IMDS
-  /^::1$/, // IPv6 loopback
-  /^fc00:/, // IPv6 unique local
-  /^fd/, // IPv6 unique local
-]
+function isBlockedName(host: string): boolean {
+  const name = host.replace(/\.$/, '') // "localhost." é o mesmo nome
+  return BLOCKED_NAMES.has(name) || name.endsWith('.localhost')
+}
 
-function isBlockedAddress(addr: string): boolean {
-  const lower = addr.toLowerCase()
-  if (BLOCKED_HOSTS.has(lower)) return true
-  return PRIVATE_IP_PATTERNS.some((p) => p.test(lower))
+function isPublicIp(ip: string): boolean {
+  try {
+    return classifyIp(ip) === 'public'
+  } catch {
+    return false
+  }
 }
 
 /**
- * Lança erro se a URL não for HTTP/HTTPS ou apontar para endereços bloqueados.
- * Resolve o hostname via DNS para prevenir DNS rebinding.
- * Chame antes de qualquer axios.get/post com URL vinda do banco.
+ * Lança erro se a URL não for HTTP/HTTPS ou não tiver nenhum endereço público.
+ * IP literal é classificado direto; nome é resolvido por inteiro (todos os
+ * registros) e DNS que falha recusa. Chame antes de qualquer chamada com URL
+ * vinda do banco — e conecte com o safeLookup.
  */
 export async function assertSafeUrl(url: string, field: string): Promise<void> {
   let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
-    throw new Error(`${field}: URL inválida — "${url}"`)
+    throw new Error(`${field}: URL inválida`)
   }
 
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(`${field}: protocolo não permitido (use http ou https)`)
   }
 
-  const hostname = parsed.hostname.toLowerCase()
+  // O URL do Node devolve o IPv6 entre colchetes: sem tirá-los, nenhuma faixa casa
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
 
-  // Verificação estática do hostname (captura IPs privados literais e hostnames bloqueados)
-  if (isBlockedAddress(hostname)) {
-    throw new Error(`${field}: endereço não permitido — "${hostname}"`)
+  if (isBlockedName(host)) throw new Error(`${field}: endereço não permitido`)
+
+  if (isIP(host) !== 0) {
+    if (!isPublicIp(host)) throw new Error(`${field}: endereço não permitido`)
+    return
   }
 
-  // Resolução DNS: detecta DNS rebinding (hostname público → IP privado)
+  let addresses: LookupAddress[]
   try {
-    const { address } = await dns.lookup(hostname)
-    if (isBlockedAddress(address)) {
-      throw new Error(`${field}: hostname resolve para endereço privado/reservado — "${address}"`)
-    }
-  } catch (err) {
-    // Re-lança apenas erros de validação (não erros de rede/DNS)
-    if (err instanceof Error && err.message.startsWith(field + ':')) throw err
-    // Falha de resolução DNS: deixa o axios lidar com o erro naturalmente
+    addresses = await dnsPromises.lookup(host, { all: true })
+  } catch {
+    throw new Error(`${field}: não foi possível resolver o endereço`)
   }
+  // Basta um público: a conexão usa só os públicos (safeLookup)
+  if (!addresses.some((a) => isPublicIp(a.address))) {
+    throw new Error(`${field}: hostname resolve para endereço privado/reservado`)
+  }
+}
+
+/**
+ * Endereço entregue à conexão. A família estreita (4 | 6) serve aos dois
+ * consumidores: o `lookup` do http/https do Node e o do axios.
+ */
+export interface SafeAddress {
+  address: string
+  family: 4 | 6
+}
+
+// Resolve e entrega só endereços públicos: a conexão fica presa ao que foi
+// validado (sem rebinding entre a validação e o connect) — plano 035
+export function safeLookup(
+  hostname: string,
+  options: LookupOptions,
+  callback: (
+    err: NodeJS.ErrnoException | null,
+    address: string | SafeAddress[],
+    family?: 4 | 6
+  ) => void
+): void {
+  const allOptions: LookupAllOptions = { ...options, all: true }
+  dnsLookup(hostname, allOptions, (err, addresses) => {
+    if (err) return callback(err, '')
+    const allowed = addresses
+      .filter((a) => isPublicIp(a.address))
+      .map((a): SafeAddress => ({ address: a.address, family: a.family === 6 ? 6 : 4 }))
+    if (allowed.length === 0) {
+      const blocked: NodeJS.ErrnoException = new Error(
+        'endereço não permitido (resolve só para endereço privado/reservado)'
+      )
+      blocked.code = 'EADDRNOTALLOWED'
+      return callback(blocked, '')
+    }
+    // O Node 20+ com autoSelectFamily pede a lista (all: true); sem ela, o primeiro
+    if (options?.all) return callback(null, allowed)
+    callback(null, allowed[0].address, allowed[0].family)
+  })
 }

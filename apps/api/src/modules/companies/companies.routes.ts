@@ -1,4 +1,5 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
+import { prisma } from '@addere/db'
 import { authenticate, requireSuperAdmin } from '../../middleware/authenticate'
 import { requireCompanyScope } from '../../middleware/require-company'
 import {
@@ -30,6 +31,8 @@ import {
 import { createBranch, updateBranch, toggleBranchActive } from '../branches/branches.service'
 import { applySchedule } from '../sync/scheduler'
 import { previewOrderPayload } from '../sync/sync.service'
+import { resetOrderToPending } from '../orders/orders.service'
+import { notFound, unprocessable } from '../../lib/errors'
 import {
   createCompanySchema,
   updateCompanySchema,
@@ -45,10 +48,16 @@ import {
   updateProtheusSchema,
   updateSyncScheduleSchema,
   updateFieldConfigSchema,
+  updateAppConfigSchema,
   listQuerySchema,
   protheusLogsQuerySchema,
 } from './companies.schema'
-import { DEFAULT_SYNC_SCHEDULE } from '@addere/types'
+import { DEFAULT_APP_CONFIG, DEFAULT_SYNC_SCHEDULE } from '@addere/types'
+import {
+  getCompanyAppConfig,
+  getLastPriceStatus,
+  updateCompanyAppConfig,
+} from './app-config.service'
 
 // Erros de validação (ZodError) e de negócio (AppError) são convertidos em
 // resposta pelo error handler global de app.ts — as rotas não têm try/catch.
@@ -133,7 +142,7 @@ export default async function companiesRoutes(app: FastifyInstance) {
   app.post('/:id/users', companyScoped, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string }
     const input = createCompanyUserSchema.parse(request.body)
-    const user = await createUser(id, input)
+    const user = await createUser(id, input, request.user)
     return reply.status(201).send(user)
   })
 
@@ -143,7 +152,8 @@ export default async function companiesRoutes(app: FastifyInstance) {
     companyScoped,
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id, userId } = request.params as { id: string; userId: string }
-      return reply.send(await updateUser(id, userId, updateCompanyUserSchema.parse(request.body)))
+      const input = updateCompanyUserSchema.parse(request.body)
+      return reply.send(await updateUser(id, userId, input, request.user))
     }
   )
 
@@ -154,7 +164,7 @@ export default async function companiesRoutes(app: FastifyInstance) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id, userId } = request.params as { id: string; userId: string }
       const { active } = toggleActiveSchema.parse(request.body)
-      return reply.send(await toggleUserActive(id, userId, active))
+      return reply.send(await toggleUserActive(id, userId, active, request.user))
     }
   )
 
@@ -263,6 +273,27 @@ export default async function companiesRoutes(app: FastifyInstance) {
     }
   )
 
+  // PATCH /companies/:id/orders/:orderId/reset-pending — libera para reenvio o
+  // pedido que ficou SYNCED sem número (plano 025). O admin confere antes no
+  // Protheus, pelo C5_XIDPED, que o pedido NÃO foi gravado.
+  app.patch(
+    '/:id/orders/:orderId/reset-pending',
+    companyScoped,
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id, orderId } = request.params as { id: string; orderId: string }
+      const order = await prisma.order.findFirst({
+        where: { id: orderId, companyId: id },
+        select: { protheusOrderId: true },
+      })
+      if (!order) throw notFound('Pedido não encontrado')
+      // Pedido com número está no ERP: reenviar duplicaria
+      if (order.protheusOrderId) {
+        throw unprocessable('Pedido com número do Protheus não é liberado para reenvio')
+      }
+      return reply.send(await resetOrderToPending(id, orderId))
+    }
+  )
+
   // ─── Configurações ─────────────────────────────────────────────────────────
 
   // GET /companies/:id/field-config — config de visibilidade da empresa
@@ -279,6 +310,38 @@ export default async function companiesRoutes(app: FastifyInstance) {
       const { id } = request.params as { id: string }
       const { hidden, required } = updateFieldConfigSchema.parse(request.body)
       return reply.send(await updateCompanyFieldConfig(id, hidden, required))
+    }
+  )
+
+  // GET /companies/:id/app-config — opções do app da empresa (plano 049)
+  app.get(
+    '/:id/app-config',
+    companyScoped,
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string }
+      return reply.send(await getCompanyAppConfig(id))
+    }
+  )
+
+  // PATCH /companies/:id/app-config — grava o merge com o que já está salvo
+  app.patch(
+    '/:id/app-config',
+    companyScoped,
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string }
+      const patch = updateAppConfigSchema.parse(request.body)
+      return reply.send(await updateCompanyAppConfig(id, patch))
+    }
+  )
+
+  // GET /companies/:id/app-config/last-price-status — o que falta para o
+  // último preço aparecer no app (plano 050); só lê
+  app.get(
+    '/:id/app-config/last-price-status',
+    companyScoped,
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string }
+      return reply.send(await getLastPriceStatus(id))
     }
   )
 
@@ -320,6 +383,19 @@ export default async function companiesRoutes(app: FastifyInstance) {
       const { companyId } = request.user
       if (!companyId) return reply.send({ hidden: [], required: [] })
       return reply.send(await getCompanyFieldConfig(companyId))
+    }
+  )
+
+  // GET /companies/me/app-config — opções do app da empresa do usuário logado
+  // (plano 049). Estática: o roteador a prefere a /:id/app-config, que é
+  // companyScoped e daria 403 ao vendedor
+  app.get(
+    '/me/app-config',
+    { preHandler: authenticate },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { companyId } = request.user
+      if (!companyId) return reply.send(DEFAULT_APP_CONFIG)
+      return reply.send(await getCompanyAppConfig(companyId))
     }
   )
 

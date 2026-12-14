@@ -1,4 +1,5 @@
 // Helpers puros das telas da Inteligência (E10) — testados em __tests__.
+import { saoPauloYmd } from '@addere/types'
 
 // ─── Pesos do ranking (W5): precisam somar 100 ───
 export const WEIGHT_KEYS = ['weight_value', 'weight_urgency', 'weight_risk'] as const
@@ -109,12 +110,7 @@ export function rangeLabel(range: { fromYmd: string; toYmd: string }): string {
 
 /** 'YYYY-MM-DD' do dia civil em São Paulo — o input date e a query usam esse formato. */
 export function todayInSaoPaulo(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now)
+  return saoPauloYmd(now)
 }
 
 // ─── Saúde do agente (plano 012): gerações por tipo de texto ───

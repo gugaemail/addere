@@ -1,4 +1,8 @@
-import { CONTRACT_DOCUMENT_KIND_LABELS, type ContractDocumentKind } from '@addere/types'
+import {
+  CONTRACT_DOCUMENT_KIND_LABELS,
+  SAO_PAULO_TZ,
+  type ContractDocumentKind,
+} from '@addere/types'
 import { escapeHtml, renderEmail } from '../../lib/email-layout'
 import { sendBillingEmail, webUrl, type BillingEmail } from './billing-mailer'
 
@@ -14,7 +18,7 @@ let brasiliaFormatter: Intl.DateTimeFormat | null = null
 
 function brasilia(instant: Date): string {
   brasiliaFormatter ??= new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Sao_Paulo',
+    timeZone: SAO_PAULO_TZ,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -33,6 +37,7 @@ export function documentPendingEmail(
   return {
     subject: `${SUBJECT_TITLE[doc.kind]} aguardando seu aceite`,
     ...renderEmail({
+      tag: 'Contrato',
       preheader: `Leia e aceite o ${label} da sua empresa no painel do Addere.`,
       heading: `${label} para o seu aceite`,
       paragraphs: [
@@ -74,6 +79,7 @@ export function documentAcceptedEmail(doc: AcceptedDocument): BillingEmail {
   return {
     subject: `${SUBJECT_TITLE[doc.kind]} aceito`,
     ...renderEmail({
+      tag: 'Contrato',
       preheader: `${doc.acceptedByName} aceitou o ${label} em ${when}.`,
       heading: `${label} aceito`,
       paragraphs: [

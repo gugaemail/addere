@@ -120,8 +120,11 @@ export default function VisitaScreen() {
   const [channel, setChannel] = useState<ContactChannel | null>(null)
   const [noOrderReason, setNoOrderReason] = useState('')
 
+  // O id vem no item do plano (plano 036): acha também o cliente depois do
+  // 500º da lista. Plano em cache de antes disso, sem o id: procura na lista
   const customerId = useMemo(() => {
     if (!item) return null
+    if (item.customerId) return item.customerId
     return (
       customers?.find((c) => c.protheusCode === item.customerCode && (c.loja ?? '01') === item.loja)
         ?.id ?? null

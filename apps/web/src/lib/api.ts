@@ -26,7 +26,7 @@ export function setAccessToken(token: string | null) {
     // Lax e não Strict: com Strict o navegador omite o cookie em navegação
     // vinda de outro site, então abrir um link direto do painel (e-mail, chat)
     // caía no login mesmo com sessão válida. O cookie é só indicador de UX —
-    // não carrega autoridade nenhuma (ver lib/pilot-auth.ts).
+    // não carrega autoridade nenhuma (quem decide é a API, pelo token).
     document.cookie = `addere_session=1; expires=${expires}; path=/; SameSite=Lax`
   } else {
     document.cookie = `addere_session=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;`

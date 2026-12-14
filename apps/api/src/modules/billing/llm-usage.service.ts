@@ -12,6 +12,7 @@ import type {
   LlmUsageRow,
   UsdBrlRateDto,
 } from '@addere/types'
+import { saoPauloInstant, saoPauloYmd } from '@addere/types'
 import { env } from '../../lib/env'
 import { notFound } from '../../lib/errors'
 import { changedFields, recordBillingEvent } from './billing-events'
@@ -24,21 +25,15 @@ import { getUsdBrlRate } from './usd-brl'
 // tudo o que foi ao modelo — também as tentativas reprovadas no self-check e o
 // eval —, porque é o que a Anthropic cobra.
 
-const SP_DAY = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Sao_Paulo',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
 const HISTORY_MONTHS = 3 // o PURGE apaga o registro com 90 dias
 const EVAL_VENDOR = 'eval' // vendorCode dos casos de regressão (EVAL_VENDOR_CODE do agente)
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** 'YYYY-MM-DD' em São Paulo */
-const spDay = (date: Date) => SP_DAY.format(date)
+const spDay = (date: Date) => saoPauloYmd(date)
 
-/** Início do mês 'YYYY-MM' em São Paulo (sem horário de verão desde 2019) */
-const monthStart = (month: string) => new Date(`${month}-01T00:00:00-03:00`)
+/** Início do mês 'YYYY-MM' em São Paulo (deslocamento pelo Intl, plano 037) */
+const monthStart = (month: string) => saoPauloInstant(`${month}-01`)
 
 function addMonths(month: string, n: number): string {
   const [year, m] = month.split('-').map(Number)

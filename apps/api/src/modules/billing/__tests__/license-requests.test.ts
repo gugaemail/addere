@@ -305,12 +305,14 @@ describe('POST /billing/me/license-requests', () => {
       expectNothingWritten()
     })
 
-    it('indicado rebaixado a vendedor (o token ainda diz ADMIN): 403', async () => {
+    it('indicado rebaixado a vendedor (o token ainda diz ADMIN): 403 NOT_COMPANY_ADMIN', async () => {
       contract()
       users[MARIA].role = 'SALESPERSON'
       const res = await postRequest('maria', validBody)
       expect(res.statusCode).toBe(403)
-      expect(res.json().code).toBe('NOT_DESIGNATED_ADMIN')
+      // Plano 023: o authenticate lê o papel do banco, então a guarda do ADMIN
+      // recusa antes de chegar ao indicado
+      expect(res.json().code).toBe('NOT_COMPANY_ADMIN')
       expectNothingWritten()
     })
   })
