@@ -19,7 +19,7 @@ import { promises as dns } from 'node:dns'
 import { isIP } from 'node:net'
 import { prisma } from '@addere/db'
 import type { Prisma } from '@prisma/client'
-import { DEFAULT_SYNC_SCHEDULE } from '@addere/types'
+import { DEFAULT_SYNC_SCHEDULE, resolveAppConfig } from '@addere/types'
 import type { SyncSchedule } from '@addere/types'
 import { classifyIp } from '../src/lib/ip-class'
 import {
@@ -55,6 +55,7 @@ const COMPANY_SELECT = {
   syncSchedule: true,
   syncConfig: true,
   fieldConfig: true,
+  appConfig: true,
   apiToken: true,
   apiPord: true,
   apiCliente: true,
@@ -603,6 +604,22 @@ async function section043(company: CompanyRow): Promise<Report> {
   }
 }
 
+// 049: seletores com busca (informativo) — quem tem lista longa ganha com a busca
+async function section049(company: CompanyRow): Promise<Report> {
+  const [condPags, carriers] = await Promise.all([
+    prisma.condPag.count({ where: { companyId: company.id } }),
+    prisma.transportadora.count({ where: { companyId: company.id } }),
+  ])
+  const { pickers } = resolveAppConfig(company.appConfig)
+  const hint = condPags > 15 ? '; boa candidata à busca' : ''
+  return {
+    lines: [
+      `${condPags} condição(ões) de pagamento; ${carriers} transportadora(s)${hint}`,
+      `seletores: condição ${pickers.paymentTerms}, transportadora ${pickers.carrier}`,
+    ],
+  }
+}
+
 const SECTIONS: Record<string, Section> = {
   '021': { title: 'Preço unitário corrompido', perCompany: section021 },
   '022': { title: 'Pedido da noite no último dia do mês', perCompany: section022 },
@@ -623,6 +640,7 @@ const SECTIONS: Record<string, Section> = {
   '035': { title: 'Endereço dos endpoints do Protheus', perCompany: section035 },
   '036': { title: 'Volume perto do corte de 500 do app', perCompany: section036 },
   '043': { title: 'Inteligência e modelo do agente', perCompany: section043 },
+  '049': { title: 'Seletores do pedido com busca', perCompany: section049 },
 }
 
 // ─── Execução ────────────────────────────────────────────────────────────────
