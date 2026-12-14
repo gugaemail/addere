@@ -16,11 +16,20 @@ import { ProductsTab } from './tabs/ProductsTab'
 import { OrdersTab } from './tabs/OrdersTab'
 import { ProtheusTab } from './tabs/ProtheusTab'
 import { FieldsTab } from './tabs/FieldsTab'
+import { AppConfigTab } from './tabs/AppConfigTab'
 import { LogsTab } from './tabs/LogsTab'
 import { IntelligenceTab } from './tabs/IntelligenceTab'
 
 type Tab =
-  'filiais' | 'clientes' | 'produtos' | 'pedidos' | 'protheus' | 'inteligencia' | 'campos' | 'logs'
+  | 'filiais'
+  | 'clientes'
+  | 'produtos'
+  | 'pedidos'
+  | 'protheus'
+  | 'inteligencia'
+  | 'campos'
+  | 'aplicativo'
+  | 'logs'
 
 function PageSkeleton() {
   return (
@@ -82,6 +91,7 @@ export default function EmpresaPage() {
     { key: 'protheus', label: 'Protheus' },
     { key: 'inteligencia', label: 'Inteligência' },
     { key: 'campos', label: 'Campos' },
+    { key: 'aplicativo', label: 'Aplicativo' },
     { key: 'logs', label: 'Logs API' },
   ]
 
@@ -175,6 +185,7 @@ export default function EmpresaPage() {
         <IntelligenceTab companyId={company.id} apiSqlConfigured={!!company.apiSql} />
       )}
       {tab === 'campos' && <FieldsTab companyId={company.id} />}
+      {tab === 'aplicativo' && <AppConfigTab companyId={company.id} />}
       {tab === 'logs' && <LogsTab companyId={company.id} />}
     </div>
   )

@@ -7,7 +7,12 @@ import { useCatalog } from '../../../../src/hooks/useCatalog'
 import { useDebouncedValue } from '../../../../src/hooks/useDebounce'
 import { useTransportadoras } from '../../../../src/hooks/useTransportadoras'
 import { useCondPags } from '../../../../src/hooks/useCondPags'
-import { useFieldVisible, useFieldRequired } from '../../../../src/hooks/useFieldConfig'
+import { useLastPrices } from '../../../../src/hooks/useLastPrices'
+import {
+  useAppConfig,
+  useFieldVisible,
+  useFieldRequired,
+} from '../../../../src/hooks/useFieldConfig'
 import { useAuthStore } from '../../../../src/store/auth.store'
 import { fmtMoeda } from '../../../../src/utils/format'
 import { getApiErrorMessage } from '../../../../src/lib/errors'
@@ -20,6 +25,10 @@ import { KeyboardAwareScrollView } from '../../../../src/components/ui/KeyboardA
 import { LoadingState } from '../../../../src/components/Skeleton'
 import { PickerField } from '../../../../src/components/order-form/PickerField'
 import { CartItemEditor } from '../../../../src/components/order-form/CartItemEditor'
+import {
+  LastPriceBulkAction,
+  useLastPriceCart,
+} from '../../../../src/components/order-form/LastPriceBulkAction'
 import {
   useOrderValidation,
   useOrderFormErrors,
@@ -54,6 +63,9 @@ export default function EditarPedidoScreen() {
 
   const { data: transportadoras = [], isLoading: loadingTransp } = useTransportadoras()
   const { data: condPags = [], isLoading: loadingCond } = useCondPags()
+  // Modo dos seletores, escolhido pela empresa no painel (plano 049). A ficha
+  // do pedido não traz a condição padrão do cliente: aqui não há preferido
+  const { pickers } = useAppConfig()
   const { data: products = [], isLoading: loadingProducts } = useCatalog(
     debouncedSearch || undefined
   )
@@ -86,6 +98,16 @@ export default function EditarPedidoScreen() {
     clearItemErrors,
     hasErrors: showErrorSummary,
   } = useOrderFormErrors()
+
+  // Último preço do cliente do pedido (plano 050): "Usar" num item ou em todos
+  const lastPrices = useLastPrices(order?.customer.id)
+  const lastPriceCart = useLastPriceCart({
+    cart,
+    prices: lastPrices,
+    onCartChange: setCart,
+    onItemUpdated: (before, after) =>
+      clearItemErrors(before.productId, changedItemFields(before, after)),
+  })
 
   useEffect(() => {
     if (!order || initialized) return
@@ -179,11 +201,19 @@ export default function EditarPedidoScreen() {
           <Text style={s.emptyText}>Nenhum item. Adicione um produto abaixo.</Text>
         )}
 
+        <LastPriceBulkAction
+          pending={lastPriceCart.pending}
+          result={lastPriceCart.result}
+          onPress={lastPriceCart.confirmApplyToAll}
+        />
+
         {cart.map((item) => (
           <CartItemEditor
-            key={item.productId}
+            key={`${item.productId}:${lastPriceCart.revision}`}
             item={item}
             errors={errors.items[item.productId]}
+            lastPrice={lastPrices.get(item.productId)}
+            onUseLastPrice={() => lastPriceCart.applyToItem(item.productId)}
             onChange={(updated) => {
               clearItemErrors(item.productId, changedItemFields(item, updated))
               setCart((prev) => prev.map((i) => (i.productId === item.productId ? updated : i)))
@@ -257,7 +287,8 @@ export default function EditarPedidoScreen() {
         <PickerField
           label={reqTransportadora ? 'Transportadora *' : 'Transportadora'}
           selected={transportadora ? { id: transportadora.id, nome: transportadora.nome } : null}
-          items={transportadoras.map((t) => ({ id: t.id, nome: t.nome }))}
+          items={transportadoras.map((t) => ({ id: t.id, nome: t.nome, code: t.protheusCode }))}
+          mode={pickers.carrier}
           onSelect={(item) => {
             clearError('transportadora')
             setTransportadora(item ? (transportadoras.find((t) => t.id === item.id) ?? null) : null)
@@ -273,7 +304,8 @@ export default function EditarPedidoScreen() {
         <PickerField
           label={reqCondPag ? 'Cond. Pagamento *' : 'Cond. Pagamento'}
           selected={condPag ? { id: condPag.id, nome: condPag.nome } : null}
-          items={condPags.map((c) => ({ id: c.id, nome: c.nome }))}
+          items={condPags.map((c) => ({ id: c.id, nome: c.nome, code: c.protheusCode }))}
+          mode={pickers.paymentTerms}
           onSelect={(item) => {
             clearError('condPag')
             setCondPag(item ? (condPags.find((c) => c.id === item.id) ?? null) : null)

@@ -60,6 +60,27 @@ describe('mapSalesRows', () => {
     expect(skipped).toHaveLength(1)
   })
 
+  // Plano 050: o preço unitário da nota é opcional. Sem a coluna, ou vazia,
+  // fica null — o toNum daria 0, e 0 viraria "último preço R$ 0,00" no app
+  it('preco_unit vira unitPrice; sem a coluna ou vazia, null', () => {
+    const base = {
+      pedido: 'P1',
+      data: '20260101',
+      cliente_cod: 'C1',
+      produto_cod: 'X',
+      quantidade: 2,
+      valor: 30,
+    }
+    const { records } = mapSalesRows('t1', [
+      { ...base, item: '01', preco_unit: 12.3456 },
+      { ...base, item: '02', PRECO_UNIT: '7,50' },
+      { ...base, item: '03' },
+      { ...base, item: '04', preco_unit: '' },
+      { ...base, item: '05', preco_unit: null },
+    ])
+    expect(records.map((r) => r.unitPrice)).toEqual([12.3456, 7.5, null, null, null])
+  })
+
   it('vendedor vazio vira null (aparece na Saúde como pendência)', () => {
     const { records } = mapSalesRows('t1', [
       { pedido: 'P1', data: '20260101', cliente_cod: 'C1', produto_cod: 'X', quantidade: 1, valor: 1, vendedor_cod: '  ' },

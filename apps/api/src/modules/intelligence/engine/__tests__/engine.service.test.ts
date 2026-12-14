@@ -121,7 +121,13 @@ describe('runEngine (E5)', () => {
   })
 
   it('não sobrescreve plano EDITED do dia', async () => {
-    existingPlans({ DAY: [{ id: 'plan-x', vendorCode: 'V1', status: 'EDITED' }] })
+    // O plano da semana também EDITED: de segunda a quinta o motor monta a
+    // semana (E18), e sem isto o create da semana fazia o teste depender do
+    // dia em que roda (passava de sexta a domingo, falhava nos outros)
+    existingPlans({
+      DAY: [{ id: 'plan-x', vendorCode: 'V1', status: 'EDITED' }],
+      WEEK: [{ id: 'week-x', vendorCode: 'V1', status: 'EDITED', items: [] }],
+    })
     const summary = await runEngine(COMPANY, 'run-2')
     expect(summary.plansSkipped).toBe(1)
     expect(summary.plansCreated).toBe(0)

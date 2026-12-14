@@ -83,8 +83,19 @@ export interface SalesItemRecord {
   vendorCode: string | null
   quantity: number
   amount: number
+  /** Preço unitário da nota (coluna opcional preco_unit, plano 050); null sem a coluna */
+  unitPrice: number | null
   productDesc: string | null
   productGroup: string | null
+}
+
+/**
+ * Número de coluna opcional: ausente, vazia ou não numérica vira null. O toNum
+ * direto devolveria 0, e 0 viraria "último preço R$ 0,00" no app (plano 050).
+ */
+function optionalNum(value: unknown): number | null {
+  const n = toNum(value, Number.NaN)
+  return Number.isFinite(n) ? n : null
 }
 
 export function mapSalesRows(companyId: string, rows: SqlRow[]): {
@@ -114,6 +125,7 @@ export function mapSalesRows(companyId: string, rows: SqlRow[]): {
       vendorCode: toStr(get('vendedor_cod')).trim() || null,
       quantity: toNum(get('quantidade')),
       amount: toNum(get('valor')),
+      unitPrice: optionalNum(get('preco_unit')),
       productDesc: toStr(get('produto_desc')).trim() || null,
       productGroup: toStr(get('grupo_produto')).trim() || null,
     })

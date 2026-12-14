@@ -674,6 +674,41 @@ com o schema.
 - **Central de Ajuda no app e no painel:** é a alternativa ao 033. A API e a
   tabela existem; falta tela.
 
+### Fase 8 — pedidos de vendedores no app (planejada em 11/12/2026)
+
+Dois pedidos de vendedor em campo. As duas funções são **ligadas por empresa**,
+no painel (aba nova "Aplicativo"), e nascem desligadas: no deploy, nenhuma
+empresa muda.
+
+| Plano | Título | Prior. | Esforço | Risco | Depende de | Toca o app | Migration | Status |
+|---|---|---|---|---|---|---|---|---|
+| 049 | Condição de pagamento com busca no app, ligada por empresa | P2 | M | LOW | — | **sim**, OTA | **sim** (coluna `appConfig`) | DONE (desligado por padrão) |
+| 050 | Último preço faturado por cliente e produto, ligado por empresa | P2 | M | LOW | **049** | **sim**, OTA | **sim** (coluna `unitPrice` em `intel_sales_items`) | DONE (desligado por padrão) |
+
+- **049 cria a base:** a coluna `Company.appConfig`, o `resolveAppConfig`, as
+  rotas `/companies/:id/app-config` e `/companies/me/app-config` e a aba
+  "Aplicativo". O 050 acrescenta a chave `lastPrice` no mesmo lugar.
+- **050, decidido em 13/12:** configurável no painel; o app mostra o último
+  preço e o vendedor escolhe usar num item ou em todos os itens do pedido (o
+  carrinho não troca sozinho); a fonte é a nota fiscal de venda que a
+  Inteligência já sincroniza (contrato SALES, `intel_sales_items`).
+- **O que a nota ainda não guarda:** o preço unitário. O `valor` gravado hoje é
+  o da consulta de cada empresa, e na referência é o `D2_VALBRUT` (com
+  impostos). O 050 acrescenta ao SALES a coluna opcional `preco_unit`
+  (`D2_PRCVEN`). Para a função ter dado, cada empresa: Inteligência ligada,
+  consulta de vendas publicada de novo com `preco_unit` e Carga inicial (13
+  meses). O painel avisa o que falta.
+- **Fica para depois:** último preço só da filial do pedido (a nota
+  sincronizada não guarda a filial).
+- **Implementados em 14/12, num PR só para a `staging`** (o 050 depende do
+  049). O que falta é do usuário: o roteiro no aparelho (passo 7 do 049 e
+  passo 6 do 050), o OTA depois do deploy da API e, por empresa, ligar na aba
+  "Aplicativo" (no 050, antes, acrescentar `D2_PRCVEN AS preco_unit` à
+  consulta de vendas, publicar e rodar a Carga inicial).
+- **Diferenças do plano:** a rota do último preço também ignora nota com
+  preço unitário zero (o plano pedia só "não nulo"), e a aba Aplicativo tem um
+  aviso a mais, para a consulta de vendas não publicada.
+
 ### O que funciona antes do build
 
 As partes de painel da fase 2 entram em produção junto com a API, sem esperar o

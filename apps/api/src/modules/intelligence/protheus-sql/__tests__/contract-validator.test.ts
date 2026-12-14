@@ -18,6 +18,12 @@ const okRow = {
 }
 
 describe('contract-validator', () => {
+  // Plano 050: quem não acrescentar a coluna segue validando como antes
+  it('preco_unit é opcional: a consulta de vendas sem ela passa, e com ela também', () => {
+    expect(validateResultAgainstContract(SALES, [okRow]).ok).toBe(true)
+    expect(validateResultAgainstContract(SALES, [{ ...okRow, preco_unit: 75.25 }]).ok).toBe(true)
+  })
+
   it('prévia vazia não acusa as colunas como faltantes, e diz quais são', () => {
     const r = validateResultAgainstContract(SALES, [])
     const check = r.checks.find((c) => c.key === 'required_columns')!

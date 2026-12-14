@@ -48,10 +48,16 @@ import {
   updateProtheusSchema,
   updateSyncScheduleSchema,
   updateFieldConfigSchema,
+  updateAppConfigSchema,
   listQuerySchema,
   protheusLogsQuerySchema,
 } from './companies.schema'
-import { DEFAULT_SYNC_SCHEDULE } from '@addere/types'
+import { DEFAULT_APP_CONFIG, DEFAULT_SYNC_SCHEDULE } from '@addere/types'
+import {
+  getCompanyAppConfig,
+  getLastPriceStatus,
+  updateCompanyAppConfig,
+} from './app-config.service'
 
 // Erros de validação (ZodError) e de negócio (AppError) são convertidos em
 // resposta pelo error handler global de app.ts — as rotas não têm try/catch.
@@ -307,6 +313,38 @@ export default async function companiesRoutes(app: FastifyInstance) {
     }
   )
 
+  // GET /companies/:id/app-config — opções do app da empresa (plano 049)
+  app.get(
+    '/:id/app-config',
+    companyScoped,
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string }
+      return reply.send(await getCompanyAppConfig(id))
+    }
+  )
+
+  // PATCH /companies/:id/app-config — grava o merge com o que já está salvo
+  app.patch(
+    '/:id/app-config',
+    companyScoped,
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string }
+      const patch = updateAppConfigSchema.parse(request.body)
+      return reply.send(await updateCompanyAppConfig(id, patch))
+    }
+  )
+
+  // GET /companies/:id/app-config/last-price-status — o que falta para o
+  // último preço aparecer no app (plano 050); só lê
+  app.get(
+    '/:id/app-config/last-price-status',
+    companyScoped,
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string }
+      return reply.send(await getLastPriceStatus(id))
+    }
+  )
+
   // GET /companies/:id/sync-schedule — retorna configuração de agendamento
   app.get(
     '/:id/sync-schedule',
@@ -345,6 +383,19 @@ export default async function companiesRoutes(app: FastifyInstance) {
       const { companyId } = request.user
       if (!companyId) return reply.send({ hidden: [], required: [] })
       return reply.send(await getCompanyFieldConfig(companyId))
+    }
+  )
+
+  // GET /companies/me/app-config — opções do app da empresa do usuário logado
+  // (plano 049). Estática: o roteador a prefere a /:id/app-config, que é
+  // companyScoped e daria 403 ao vendedor
+  app.get(
+    '/me/app-config',
+    { preHandler: authenticate },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { companyId } = request.user
+      if (!companyId) return reply.send(DEFAULT_APP_CONFIG)
+      return reply.send(await getCompanyAppConfig(companyId))
     }
   )
 

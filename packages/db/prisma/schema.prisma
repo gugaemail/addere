@@ -78,6 +78,7 @@ model Company {
   passProtheus String? // senha para autenticação na API Protheus
   syncConfig   Json? // mapeamento de campos Protheus por entidade (JSONB)
   fieldConfig  Json? // visibilidade de campos por empresa: { hidden: string[] }
+  appConfig    Json? // opções do app por empresa (plano 049): seletores do pedido, último preço
   syncSchedule Json? // agendamento de sync: { products: {...}, customers: {...} }
 
   // ─── Camada de Inteligência ───
@@ -717,6 +718,7 @@ model SalesItem {
   vendorCode   String?
   quantity     Decimal  @db.Decimal(12, 3)
   amount       Decimal  @db.Decimal(14, 2)
+  unitPrice    Decimal? @db.Decimal(14, 4) // D2_PRCVEN: preço unitário líquido da nota (plano 050)
   productDesc  String?
   productGroup String?
   syncedAt     DateTime @default(now())
