@@ -6,9 +6,11 @@
 // outro plano) nunca é apagada por um PATCH de outra chave.
 import { prisma } from '@addere/db'
 import type { Prisma } from '@prisma/client'
-import { resolveAppConfig } from '@addere/types'
-import type { CompanyAppConfig } from '@addere/types'
+import { addDaysToYmd, resolveAppConfig, saoPauloYmd } from '@addere/types'
+import type { CompanyAppConfig, LastPriceStatusDto } from '@addere/types'
 import { notFound } from '../../lib/errors'
+import { isUnitPriceHidden } from '../customers/last-prices.service'
+import { salesHasUnitPrice } from '../ops/impact-check'
 import type { AppConfigPatch } from './companies.schema'
 
 type JsonObject = Record<string, unknown>
@@ -50,4 +52,36 @@ export async function updateCompanyAppConfig(
     data: { appConfig: merged as Prisma.InputJsonObject },
   })
   return resolveAppConfig(merged)
+}
+
+/**
+ * O que falta para o último preço aparecer no app (plano 050): a aba
+ * Aplicativo mostra um aviso para cada item. Só lê.
+ */
+export async function getLastPriceStatus(companyId: string): Promise<LastPriceStatusDto> {
+  const company = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: { intelligenceEnabled: true, fieldConfig: true },
+  })
+  if (!company) throw notFound('Empresa não encontrada')
+
+  const since = new Date(`${addDaysToYmd(saoPauloYmd(), -365)}T00:00:00.000Z`)
+  const [query, notesWithPrice] = await Promise.all([
+    prisma.intelQuery.findFirst({
+      where: { companyId, name: 'SALES', published: true },
+      orderBy: { version: 'desc' },
+      select: { sql: true },
+    }),
+    prisma.salesItem.count({
+      where: { companyId, date: { gte: since }, unitPrice: { not: null } },
+    }),
+  ])
+
+  return {
+    intelligenceEnabled: company.intelligenceEnabled,
+    salesPublished: query !== null,
+    salesHasUnitPrice: query !== null && salesHasUnitPrice(query.sql),
+    notesWithPrice,
+    priceHidden: isUnitPriceHidden(company.fieldConfig),
+  }
 }

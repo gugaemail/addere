@@ -9,6 +9,7 @@ import type {
   CompanyFieldConfig,
   CompanyOrder,
   Customer,
+  LastPriceStatusDto,
   Product,
   ProtheusLogPage,
   SyncSchedule,
@@ -106,6 +107,19 @@ export function useCompanyAppConfig(id: string) {
     queryKey: companiesKeys.entity(id, 'app-config'),
     queryFn: () => api.get<CompanyAppConfig>(`/companies/${id}/app-config`).then((r) => r.data),
     enabled: !!id,
+  })
+}
+
+// O que falta para o último preço aparecer no app (plano 050). Só consulta com
+// a função ligada na tela: os avisos só aparecem nesse caso
+export function useLastPriceStatus(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: companiesKeys.entity(id, 'last-price-status'),
+    queryFn: () =>
+      api
+        .get<LastPriceStatusDto>(`/companies/${id}/app-config/last-price-status`)
+        .then((r) => r.data),
+    enabled: !!id && enabled,
   })
 }
 

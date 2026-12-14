@@ -19,3 +19,19 @@ export interface LastPricesDto {
   enabled: boolean
   items: LastPriceItem[]
 }
+
+/**
+ * GET /companies/:id/app-config/last-price-status: o que falta para o último
+ * preço aparecer no app (aba Aplicativo do painel)
+ */
+export interface LastPriceStatusDto {
+  intelligenceEnabled: boolean
+  /** Há consulta de vendas (SALES) publicada */
+  salesPublished: boolean
+  /** A consulta publicada traz `... AS preco_unit` */
+  salesHasUnitPrice: boolean
+  /** Itens de nota com preço unitário nos últimos 365 dias */
+  notesWithPrice: number
+  /** O preço unitário está oculto no app (aba Campos) */
+  priceHidden: boolean
+}

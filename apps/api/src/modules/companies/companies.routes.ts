@@ -53,7 +53,11 @@ import {
   protheusLogsQuerySchema,
 } from './companies.schema'
 import { DEFAULT_APP_CONFIG, DEFAULT_SYNC_SCHEDULE } from '@addere/types'
-import { getCompanyAppConfig, updateCompanyAppConfig } from './app-config.service'
+import {
+  getCompanyAppConfig,
+  getLastPriceStatus,
+  updateCompanyAppConfig,
+} from './app-config.service'
 
 // Erros de validação (ZodError) e de negócio (AppError) são convertidos em
 // resposta pelo error handler global de app.ts — as rotas não têm try/catch.
@@ -327,6 +331,17 @@ export default async function companiesRoutes(app: FastifyInstance) {
       const { id } = request.params as { id: string }
       const patch = updateAppConfigSchema.parse(request.body)
       return reply.send(await updateCompanyAppConfig(id, patch))
+    }
+  )
+
+  // GET /companies/:id/app-config/last-price-status — o que falta para o
+  // último preço aparecer no app (plano 050); só lê
+  app.get(
+    '/:id/app-config/last-price-status',
+    companyScoped,
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string }
+      return reply.send(await getLastPriceStatus(id))
     }
   )
 

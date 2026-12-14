@@ -238,3 +238,98 @@ describe('GET /companies/me/app-config — o contrato que o app consome', () => 
     expect(prismaMock.company.findUnique).not.toHaveBeenCalled()
   })
 })
+
+describe('GET /companies/:id/app-config/last-price-status (plano 050)', () => {
+  const SQL_WITH = 'SELECT D2_DOC AS pedido, D2_VALBRUT AS valor, D2_PRCVEN AS preco_unit FROM SD2'
+  const SQL_WITHOUT = 'SELECT D2_DOC AS pedido, D2_VALBRUT AS valor FROM SD2'
+
+  function setup({
+    intelligenceEnabled = true,
+    sql = SQL_WITH as string | null,
+    notes = 120,
+    hidden = [] as string[],
+  } = {}) {
+    prismaMock.company.findUnique.mockResolvedValue({
+      intelligenceEnabled,
+      fieldConfig: { hidden },
+    })
+    prismaMock.intelQuery.findFirst.mockResolvedValue(sql === null ? null : { sql })
+    prismaMock.salesItem.count.mockResolvedValue(notes)
+  }
+
+  const get = (who: keyof typeof tokens, company = COMPANY_A) =>
+    app.inject({
+      method: 'GET',
+      url: `/companies/${company}/app-config/last-price-status`,
+      headers: auth(who),
+    })
+
+  it('tudo pronto: nenhum aviso a mostrar', async () => {
+    setup()
+    const res = await get('adminA')
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({
+      intelligenceEnabled: true,
+      salesPublished: true,
+      salesHasUnitPrice: true,
+      notesWithPrice: 120,
+      priceHidden: false,
+    })
+    // A consulta é a SALES publicada mais nova; as notas, as que têm preço unitário
+    const queryArgs = prismaMock.intelQuery.findFirst.mock.calls[0][0]
+    expect(queryArgs.where).toEqual({ companyId: COMPANY_A, name: 'SALES', published: true })
+    expect(queryArgs.orderBy).toEqual({ version: 'desc' })
+    expect(prismaMock.salesItem.count.mock.calls[0][0].where).toMatchObject({
+      companyId: COMPANY_A,
+      unitPrice: { not: null },
+    })
+  })
+
+  it('Inteligência desligada', async () => {
+    setup({ intelligenceEnabled: false })
+    expect((await get('adminA')).json().intelligenceEnabled).toBe(false)
+  })
+
+  it('consulta de vendas sem preco_unit, ou não publicada', async () => {
+    setup({ sql: SQL_WITHOUT })
+    expect((await get('adminA')).json()).toMatchObject({
+      salesPublished: true,
+      salesHasUnitPrice: false,
+    })
+    setup({ sql: null })
+    expect((await get('adminA')).json()).toMatchObject({
+      salesPublished: false,
+      salesHasUnitPrice: false,
+    })
+  })
+
+  it('com a coluna, mas nenhuma nota carregada com o preço ainda', async () => {
+    setup({ notes: 0 })
+    expect((await get('adminA')).json()).toMatchObject({
+      salesHasUnitPrice: true,
+      notesWithPrice: 0,
+    })
+  })
+
+  it('preço unitário oculto na aba Campos', async () => {
+    setup({ hidden: ['orderItem.unitPrice'] })
+    expect((await get('adminA')).json().priceHidden).toBe(true)
+  })
+
+  it('empresa inexistente é 404', async () => {
+    const res = await get('super')
+    expect(res.statusCode).toBe(404)
+  })
+
+  it('ADMIN de outra empresa recebe 403 sem ler o banco', async () => {
+    setup()
+    const res = await get('adminA', COMPANY_B)
+    expect(res.statusCode).toBe(403)
+    expect(prismaMock.salesItem.count).not.toHaveBeenCalled()
+  })
+
+  it('vendedor não lê o diagnóstico', async () => {
+    setup()
+    expect((await get('salesA')).statusCode).toBe(403)
+  })
+})
