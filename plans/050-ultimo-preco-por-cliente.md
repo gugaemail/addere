@@ -16,7 +16,9 @@
 
 ## Status
 
-- **Situação**: DONE em 14/12/2026 (desligado por padrão; falta o roteiro no aparelho)
+- **Situação**: DONE em 14/12/2026 (desligado por padrão; falta o roteiro no aparelho).
+  Ajuste no mesmo dia: o número vem como "NF" ou "Pedido" conforme a consulta
+  de vendas (`C6_PRCVEN` é pedido, `D2_PRCVEN` é nota); ver `plans/README.md`
 - **Prioridade**: P2
 - **Esforço**: M
 - **Risco**: LOW. Desligado por padrão, e o preço do pedido só muda quando o
