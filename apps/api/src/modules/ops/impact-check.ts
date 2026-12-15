@@ -3,6 +3,7 @@
 // testar sem banco fica aqui, com tipos checados e testes.
 
 import { zonedParts } from '@addere/types'
+import type { LastPriceDocumentKind } from '@addere/types'
 
 /** Hora 0–23 do instante no fuso de São Paulo */
 export function saoPauloHour(d: Date): number {
@@ -110,7 +111,12 @@ export function urlHostOnly(url: string | null): string | null {
  * de parênteses, para `ROUND(D2_TOTAL, 2) AS valor` sair inteiro.
  */
 export function salesValueExpression(sql: string): string | null {
-  const match = /\bas\s+valor\b/i.exec(sql)
+  return salesColumnExpression(sql, 'valor')
+}
+
+/** A expressão de qualquer coluna da consulta (`... AS <alias>`), como a do valor */
+export function salesColumnExpression(sql: string, alias: string): string | null {
+  const match = new RegExp(`\\bas\\s+${alias}\\b`, 'i').exec(sql)
   if (!match) return null
   let depth = 0
   let start = 0
@@ -135,7 +141,28 @@ export function salesValueExpression(sql: string): string | null {
   return expression || null
 }
 
-/** A consulta SALES traz o preço unitário da nota (`... AS preco_unit`) */
+/** A consulta SALES traz o preço unitário da venda (`... AS preco_unit`) */
 export function salesHasUnitPrice(sql: string): boolean {
   return /\bas\s+preco_unit\b/i.test(sql)
+}
+
+/** O primeiro campo Protheus da expressão: pedido (SC5/SC6) ou nota (SD2/SF2) */
+function documentKindOf(expression: string | null): LastPriceDocumentKind | null {
+  const table = expression?.match(/\b(C5|C6|D2|F2)_\w+/i)?.[1]?.toUpperCase()
+  if (table === 'C5' || table === 'C6') return 'order'
+  if (table === 'D2' || table === 'F2') return 'invoice'
+  return null
+}
+
+/**
+ * De onde sai o último preço do cliente (plano 050): `C6_PRCVEN AS preco_unit`
+ * é do pedido, `D2_PRCVEN AS preco_unit` é da nota. Se o preco_unit não tem
+ * campo reconhecível, decide pela coluna pedido (C5_NUM ou D2_DOC). null quando
+ * nenhuma das duas diz: o app escreve "Doc." no lugar de "NF" ou "Pedido".
+ */
+export function salesDocumentKind(sql: string): LastPriceDocumentKind | null {
+  return (
+    documentKindOf(salesColumnExpression(sql, 'preco_unit')) ??
+    documentKindOf(salesColumnExpression(sql, 'pedido'))
+  )
 }

@@ -698,6 +698,12 @@ empresa muda.
   (`D2_PRCVEN`). Para a função ter dado, cada empresa: Inteligência ligada,
   consulta de vendas publicada de novo com `preco_unit` e Carga inicial (13
   meses). O painel avisa o que falta.
+- **Ajuste de 14/12, depois do deploy:** a consulta de vendas da Rava lê os
+  **pedidos** (SC5/SC6), não as notas: lá o `preco_unit` é o `C6_PRCVEN`, e o
+  número que o app mostrava como "NF" era o do pedido. A API agora diz a origem
+  (`documentKind`, pela coluna do `preco_unit` ou, sem ela, pela do `pedido`),
+  e o app escreve "NF", "Pedido" ou "Doc.". Os textos do app e do painel
+  deixaram de dizer "nota" e "faturado"; o painel mostra de onde sai o preço.
 - **Fica para depois:** último preço só da filial do pedido (a nota
   sincronizada não guarda a filial).
 - **Implementados em 14/12, num PR só para a `staging`** (o 050 depende do

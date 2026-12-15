@@ -273,6 +273,7 @@ describe('GET /companies/:id/app-config/last-price-status (plano 050)', () => {
       salesPublished: true,
       salesHasUnitPrice: true,
       notesWithPrice: 120,
+      documentKind: 'invoice',
       priceHidden: false,
     })
     // A consulta é a SALES publicada mais nova; as notas, as que têm preço unitário
@@ -301,6 +302,13 @@ describe('GET /companies/:id/app-config/last-price-status (plano 050)', () => {
       salesPublished: false,
       salesHasUnitPrice: false,
     })
+  })
+
+  it('a origem do preço: pedido com C6_PRCVEN; sem consulta publicada, null', async () => {
+    setup({ sql: 'SELECT C5_NUM AS pedido, C6_PRCVEN AS preco_unit FROM SC6020' })
+    expect((await get('adminA')).json().documentKind).toBe('order')
+    setup({ sql: null })
+    expect((await get('adminA')).json().documentKind).toBeNull()
   })
 
   it('com a coluna, mas nenhuma nota carregada com o preço ainda', async () => {

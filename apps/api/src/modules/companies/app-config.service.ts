@@ -10,7 +10,7 @@ import { addDaysToYmd, resolveAppConfig, saoPauloYmd } from '@addere/types'
 import type { CompanyAppConfig, LastPriceStatusDto } from '@addere/types'
 import { notFound } from '../../lib/errors'
 import { isUnitPriceHidden } from '../customers/last-prices.service'
-import { salesHasUnitPrice } from '../ops/impact-check'
+import { salesDocumentKind, salesHasUnitPrice } from '../ops/impact-check'
 import type { AppConfigPatch } from './companies.schema'
 
 type JsonObject = Record<string, unknown>
@@ -82,6 +82,7 @@ export async function getLastPriceStatus(companyId: string): Promise<LastPriceSt
     salesPublished: query !== null,
     salesHasUnitPrice: query !== null && salesHasUnitPrice(query.sql),
     notesWithPrice,
+    documentKind: query !== null ? salesDocumentKind(query.sql) : null,
     priceHidden: isUnitPriceHidden(company.fieldConfig),
   }
 }

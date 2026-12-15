@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { LastPriceStatusDto } from '@addere/types'
-import { lastPriceWarnings } from '../last-price-status'
+import { lastPriceSourceText, lastPriceWarnings } from '../last-price-status'
 
 const READY: LastPriceStatusDto = {
   intelligenceEnabled: true,
   salesPublished: true,
   salesHasUnitPrice: true,
   notesWithPrice: 120,
+  documentKind: 'invoice',
   priceHidden: false,
 }
 
@@ -37,5 +38,17 @@ describe('lastPriceWarnings (plano 050)', () => {
       'intelligence-off',
       'price-hidden',
     ])
+  })
+})
+
+describe('lastPriceSourceText (plano 050)', () => {
+  it('nota, pedido ou origem desconhecida, como o app escreve', () => {
+    expect(lastPriceSourceText(READY)).toContain('"NF 004512"')
+    expect(lastPriceSourceText({ ...READY, documentKind: 'order' })).toContain('"Pedido 021880"')
+    expect(lastPriceSourceText({ ...READY, documentKind: null })).toContain('"Doc. 004512"')
+  })
+
+  it('consulta sem preco_unit: nada a dizer sobre a origem', () => {
+    expect(lastPriceSourceText({ ...READY, salesHasUnitPrice: false })).toBeNull()
   })
 })

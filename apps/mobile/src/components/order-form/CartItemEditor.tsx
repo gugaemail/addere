@@ -22,7 +22,7 @@ import type { CartItemErrors } from './validation'
 // já grava no carrinho, para "Confirmar" com o teclado aberto não perder o
 // último dígito.
 // Último preço do cliente (plano 050): com `lastPrice` e `onUseLastPrice`, uma
-// faixa abaixo do preço mostra a última nota e o botão "Usar" (ou "Em uso").
+// faixa abaixo do preço mostra a última venda (nota ou pedido) e o botão "Usar" (ou "Em uso").
 // O preço só muda com o toque: quem chama remonta o editor (key) depois.
 type NumField = 'quantity' | 'unitPrice' | 'discount' | 'largura' | 'espessura' | 'tara'
 

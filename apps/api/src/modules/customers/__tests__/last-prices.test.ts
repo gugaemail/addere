@@ -113,6 +113,9 @@ describe('GET /customers/:id/last-prices', () => {
 
   it('fica com a nota mais recente de cada produto, na ordem fixa do empate', async () => {
     setCompany(ENABLED)
+    prismaMock.intelQuery.findFirst.mockResolvedValue({
+      sql: 'SELECT D2_DOC AS pedido, D2_PRCVEN AS preco_unit FROM SD2010',
+    })
     // O banco devolve já ordenado: a primeira linha de cada produto vence
     prismaMock.salesItem.findMany.mockResolvedValue([
       sale('P1', 12.3, '2026-11-05', '000123-1'),
@@ -132,6 +135,7 @@ describe('GET /customers/:id/last-prices', () => {
         quantity: 10,
         date: '2026-11-05',
         document: '000123-1',
+        documentKind: 'invoice',
       },
       {
         productId: 'prod-P2',
@@ -140,6 +144,7 @@ describe('GET /customers/:id/last-prices', () => {
         quantity: 10,
         date: '2026-11-05',
         document: '000122-1',
+        documentKind: 'invoice',
       },
     ])
     const args = prismaMock.salesItem.findMany.mock.calls[0][0]
@@ -209,5 +214,28 @@ describe('GET /customers/:id/last-prices', () => {
     const res = await get('cust-own')
     expect(res.json()).toEqual({ enabled: true, items: [] })
     expect(prismaMock.product.findMany).not.toHaveBeenCalled()
+    expect(prismaMock.intelQuery.findFirst).not.toHaveBeenCalled()
+  })
+
+  it('consulta de vendas sobre pedidos (C6_PRCVEN): o número é de pedido', async () => {
+    setCompany(ENABLED)
+    prismaMock.intelQuery.findFirst.mockResolvedValue({
+      sql: 'SELECT C5_NUM AS pedido, C6_PRCVEN AS preco_unit FROM SC6020 C6',
+    })
+    prismaMock.salesItem.findMany.mockResolvedValue([sale('P1', 12.3, '2026-11-05', '021880')])
+    const res = await get('cust-own')
+    expect(res.json().items[0]).toMatchObject({ document: '021880', documentKind: 'order' })
+    expect(prismaMock.intelQuery.findFirst.mock.calls[0][0]).toMatchObject({
+      where: { companyId: COMPANY, name: 'SALES', published: true },
+      orderBy: { version: 'desc' },
+    })
+  })
+
+  it('sem consulta publicada que diga a origem: documentKind null', async () => {
+    setCompany(ENABLED)
+    prismaMock.intelQuery.findFirst.mockResolvedValue(null)
+    prismaMock.salesItem.findMany.mockResolvedValue([sale('P1', 12.3, '2026-11-05', '000123-1')])
+    const res = await get('cust-own')
+    expect(res.json().items[0].documentKind).toBeNull()
   })
 })
