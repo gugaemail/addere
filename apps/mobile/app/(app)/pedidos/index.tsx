@@ -1,6 +1,7 @@
 import React from 'react'
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, Alert } from 'react-native'
 import { useRouter } from 'expo-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { Plus, RefreshCw, SearchCheck } from 'lucide-react-native'
 import {
   usePedidos,
@@ -21,6 +22,7 @@ import { fmtMoeda, fmtData } from '../../../src/utils/format'
 import { STATUS_BADGE, STATUS_LABEL } from '../../../src/utils/orderStatus'
 import { getApiErrorMessage } from '../../../src/lib/errors'
 import { useIsManager } from '../../../src/hooks/useProfile'
+import { generateUuid } from '../../../src/utils/uuid'
 
 function OrderCard({
   order,
@@ -95,6 +97,7 @@ export default function PedidosScreen() {
   const [checkingId, setCheckingId] = React.useState<string | null>(null)
   const [pdfOrder, setPdfOrder] = React.useState<Order | null>(null)
   const [showPdfModal, setShowPdfModal] = React.useState(false)
+  const queryClient = useQueryClient()
 
   function handleOpenPdf(order: Order) {
     setPdfOrder(order)
@@ -103,6 +106,19 @@ export default function PedidosScreen() {
 
   function handleClosePdf() {
     setShowPdfModal(false)
+  }
+
+  // Copiar: abre um pedido novo com cliente, filial, itens e condições deste.
+  // O pedido da lista já tem o detalhe completo: sem detalhe no cache, ele
+  // entra lá, e a cópia abre mesmo sem sinal. O copyKey faz cada toque abrir
+  // uma cópia nova, mesmo do mesmo pedido
+  function handleCopy(order: Order) {
+    const detailKey = ['orders', 'detail', order.id]
+    if (!queryClient.getQueryData(detailKey)) queryClient.setQueryData(detailKey, order)
+    router.push({
+      pathname: '/novo-pedido',
+      params: { copyOrderId: order.id, copyKey: generateUuid() },
+    })
   }
 
   function handleSync(orderId: string) {
@@ -150,7 +166,11 @@ export default function PedidosScreen() {
           data={orders}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
-            <OrderSwipeActions order={item} onPdf={handleOpenPdf}>
+            <OrderSwipeActions
+              order={item}
+              onPdf={handleOpenPdf}
+              onCopy={isManager ? undefined : handleCopy}
+            >
               <OrderCard
                 order={item}
                 syncingId={syncingId}

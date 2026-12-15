@@ -1,21 +1,32 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { View, Text, FlatList, StyleSheet, Alert, ScrollView, Keyboard } from 'react-native'
 import { useRouter, Stack } from 'expo-router'
-import { ArrowLeft, ArrowRight, History, Minus, Plus, Search } from 'lucide-react-native'
+import { ArrowLeft, ArrowRight, Copy, History, Minus, Plus, Search } from 'lucide-react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import { useLocalSearchParams } from 'expo-router'
 import { useSyncStore } from '../../../src/store/syncStore'
 import { useCliente, useClientes } from '../../../src/hooks/useClientes'
 import { fetchProductsByCodes, useCatalog } from '../../../src/hooks/useCatalog'
+import { usePedido } from '../../../src/hooks/usePedidos'
 import { useBranches } from '../../../src/hooks/useBranches'
 import { usePlan } from '../../../src/hooks/useIntel'
 import { useDebouncedValue } from '../../../src/hooks/useDebounce'
 import { logsImplicitVisit, submitOrder, startOrderSession } from '../../../src/utils/createOrder'
 import { cartFromMix, mergeProducts, parseMixParam } from '../../../src/utils/orderPrefill'
+import {
+  branchForCopy,
+  cartFromOrder,
+  copyNotice,
+  missingCodes,
+  missingItemsMessage,
+  termsForCustomer,
+  type CopiedTerms,
+} from '../../../src/utils/orderCopy'
 import { searchNotice } from '../../../src/utils/localSearch'
 import { withPreferredFirst } from '../../../src/utils/pickerSearch'
 import { lastPriceLabel } from '../../../src/utils/lastPrice'
 import { generateUuid } from '../../../src/utils/uuid'
+import { branchLabel } from '../../../src/utils/branchLabel'
 import { useTransportadoras } from '../../../src/hooks/useTransportadoras'
 import { useCondPags } from '../../../src/hooks/useCondPags'
 import { useLastPrices } from '../../../src/hooks/useLastPrices'
@@ -402,6 +413,8 @@ function Step3({
 }) {
   const { data: transportadoras = [], isLoading: loadingTransp } = useTransportadoras()
   const { data: condPags = [], isLoading: loadingCond } = useCondPags()
+  // Filiais ativas: distinguem no resumo duas filiais de mesmo nome
+  const { data: branches = [] } = useBranches()
   const { pickers } = useAppConfig()
   const permissions = useAuthStore((s) => s.permissions)
   const canChangeCarrier = permissions.includes('orders.change_carrier')
@@ -480,7 +493,7 @@ function Step3({
 
       <Card style={styles.summaryBox}>
         <Text style={styles.summaryLabel}>Filial</Text>
-        <Text style={styles.summaryValue}>{branch.name}</Text>
+        <Text style={styles.summaryValue}>{branchLabel(branch, branches)}</Text>
       </Card>
 
       <Card style={styles.summaryBox}>
@@ -668,24 +681,40 @@ export default function NovoPedidoScreen() {
     mix?: string
   }>()
   const cameFromVisit = !!visitParams.visitClientId
+  // Copiar pedido (lista ou detalhe do pedido): o original vira o formulário.
+  // O copyKey muda a cada toque em "Copiar"
+  const copyParams = useLocalSearchParams<{ copyOrderId?: string; copyKey?: string }>()
+  const copyOrderId = cameFromVisit ? undefined : copyParams.copyOrderId || undefined
+  const isCopy = !!copyOrderId
+  const copiedOrderQuery = usePedido(copyOrderId ?? '')
+  const copiedOrder = copiedOrderQuery.data
+  // Transportadora e condição do pedido copiado, presas ao cliente dele
+  const copiedTermsRef = useRef<CopiedTerms | null>(null)
+  // Faixa do topo do carrinho: de que pedido veio a cópia
+  const [copySource, setCopySource] = useState<string | null>(null)
+  const permissions = useAuthStore((s) => s.permissions)
+  const canChangeCarrier = permissions.includes('orders.change_carrier')
+  const canChangePaymentTerms = permissions.includes('orders.change_payment_terms')
   const networkAvailable = useSyncStore((s) => s.networkAvailable)
-  // Cliente da visita fora dos 500 da lista salva (plano 036): busca o
-  // detalhe, na mesma chave do useCliente. Só quando a lista já carregou e
-  // não tem o cliente — com ele na lista, nenhuma requisição a mais.
+  // Cliente da visita ou do pedido copiado fora dos 500 da lista salva (plano
+  // 036): busca o detalhe, na mesma chave do useCliente. Só quando a lista já
+  // carregou e não tem o cliente — com ele na lista, nenhuma requisição a mais.
+  const prefillCustomerId = cameFromVisit ? visitParams.customerId : copiedOrder?.customer.id
   const needCustomerDetail =
-    cameFromVisit &&
-    !!visitParams.customerId &&
+    (cameFromVisit || isCopy) &&
+    !!prefillCustomerId &&
     !!allCustomers &&
-    !allCustomers.some((c) => c.id === visitParams.customerId)
-  const customerDetail = useCliente(needCustomerDetail ? (visitParams.customerId ?? '') : '')
+    !allCustomers.some((c) => c.id === prefillCustomerId)
+  const customerDetail = useCliente(needCustomerDetail ? (prefillCustomerId ?? '') : '')
   // Produtos do mix buscados por código (fora dos 500 da lista): entram na
   // reprecificação por UF junto com o catálogo
   const [extraProducts, setExtraProducts] = useState<Product[]>([])
 
   useFocusEffect(
     useCallback(() => {
-      // Com params de visita o formulário NÃO reseta — perderia o contexto
-      if (cameFromVisit) {
+      // Com params de visita ou de cópia o formulário NÃO reseta — perderia o
+      // contexto (o preenchimento é dos efeitos abaixo)
+      if (cameFromVisit || isCopy) {
         startOrderSession()
         return
       }
@@ -698,9 +727,11 @@ export default function NovoPedidoScreen() {
       setTransportadora(null)
       setCondPag(null)
       setIsPending(false)
+      setCopySource(null)
+      copiedTermsRef.current = null
       // Marca o início da sessão de pedido para medir a duração no tracking
       startOrderSession()
-    }, [cameFromVisit])
+    }, [cameFromVisit, isCopy])
   )
 
   // Pré-preenche cliente, filial e mix quando o pedido nasce de uma visita.
@@ -744,6 +775,9 @@ export default function NovoPedidoScreen() {
     if (codes.length > 0 && !allProducts) return
 
     prefilledKeyRef.current = key
+    // Pedido da visita não é cópia: sem a faixa nem as condições da anterior
+    copiedTermsRef.current = null
+    setCopySource(null)
     // Bloqueado depois que o plano foi gerado (o item ainda tinha "Cheguei"):
     // não pré-seleciona — pularia o seletor, onde ele fica desabilitado, e a
     // API recusaria o pedido no fim (plano 010)
@@ -820,24 +854,170 @@ export default function NovoPedidoScreen() {
     )
   }, [customer, allProducts, extraProducts])
 
-  // Auto-preenche transportadora e condPag a partir dos padrões do cliente
+  // Auto-preenche transportadora e condPag a partir dos padrões do cliente.
+  // Na cópia, valem as do pedido copiado enquanto o cliente for o dele
+  // (utils/orderCopy)
   useEffect(() => {
     if (!customer) return
-    const t = customer.transpPadrao
-      ? (transportadoras.find((x) => x.protheusCode === customer.transpPadrao) ?? null)
-      : null
-    const c = customer.condPagPadrao
-      ? (condPags.find((x) => x.protheusCode === customer.condPagPadrao) ?? null)
-      : null
-    setTransportadora(t)
-    setCondPag(c)
-  }, [customer, transportadoras, condPags])
+    const terms = termsForCustomer({
+      customer,
+      transportadoras,
+      condPags,
+      copied: copiedTermsRef.current,
+      canChangeCarrier,
+      canChangePaymentTerms,
+    })
+    setTransportadora(terms.transportadora)
+    setCondPag(terms.condPag)
+  }, [customer, transportadoras, condPags, canChangeCarrier, canChangePaymentTerms])
 
   // Id do pedido gerado no app (plano 026): vai na tentativa e na fila, e o
   // reenvio devolve o pedido já criado em vez de criar outro. Só muda depois
   // de um envio que deu certo (ou ficou na fila): tocar em "Confirmar" de novo
   // depois de um erro é reenviar o MESMO pedido.
   const clientRequestIdRef = useRef(generateUuid())
+
+  // Copiar pedido: cliente, filial, itens (com os preços e descontos do
+  // original), transportadora, condição e observações. Espera o pedido, o
+  // cliente, as filiais e o catálogo; preenche uma vez por copyKey.
+  useEffect(() => {
+    if (!copyOrderId) return
+    const key = `copy|${copyOrderId}|${copyParams.copyKey ?? ''}`
+    if (prefilledKeyRef.current === key) return
+    const back = [{ text: 'OK', onPress: () => router.back() }]
+
+    if (!copiedOrder) {
+      // Sem o pedido no aparelho e sem sinal, a busca fica parada: avisa em
+      // vez de deixar o formulário em branco sem explicação
+      const offline = copiedOrderQuery.fetchStatus === 'paused'
+      if (copiedOrderQuery.isError || offline) {
+        prefilledKeyRef.current = key
+        Alert.alert(
+          'Não foi possível copiar o pedido',
+          offline
+            ? 'Conecte-se para abrir o pedido e copiá-lo.'
+            : getApiErrorMessage(copiedOrderQuery.error),
+          back
+        )
+      }
+      return
+    }
+
+    if (!allCustomers) return
+    const target = allCustomers.find((c) => c.id === copiedOrder.customer.id) ?? customerDetail.data
+    if (!target) {
+      if (!networkAvailable || customerDetail.isError) {
+        prefilledKeyRef.current = key
+        const answered = !!(customerDetail.error as { response?: unknown } | null)?.response
+        if (networkAvailable && answered) {
+          Alert.alert(
+            'Não foi possível copiar o pedido',
+            getApiErrorMessage(customerDetail.error),
+            back
+          )
+        } else {
+          Alert.alert(
+            'Cliente fora do que está salvo no aparelho',
+            'Conecte-se para copiar o pedido deste cliente.',
+            back
+          )
+        }
+      }
+      return
+    }
+    if (!allBranches || !allProducts) return
+
+    prefilledKeyRef.current = key
+    // Bloqueado no Protheus depois do pedido original: a API recusaria a cópia
+    if (!canOrderFor(target)) {
+      Alert.alert(
+        'Cliente bloqueado',
+        'Cliente bloqueado no Protheus — não é possível fazer pedido.',
+        back
+      )
+      return
+    }
+
+    const { cart: copiedCart, missing } = cartFromOrder(
+      copiedOrder.items,
+      mergeProducts(allProducts, extraProducts)
+    )
+    const copied: CopiedTerms = {
+      customerId: target.id,
+      transportId: copiedOrder.transportadora?.id ?? null,
+      condId: copiedOrder.condPag?.id ?? null,
+    }
+    copiedTermsRef.current = copied
+    const terms = termsForCustomer({
+      customer: target,
+      transportadoras,
+      condPags,
+      copied,
+      canChangeCarrier,
+      canChangePaymentTerms,
+    })
+    // O carrinho já vem nos preços do pedido: a reprecificação por UF compara
+    // com este cliente, não com o da sessão anterior da tela
+    pricedUfRef.current = target.uf
+    // Pedido novo, id novo: nunca o de uma tentativa anterior desta tela (plano 026)
+    clientRequestIdRef.current = generateUuid()
+
+    setCustomer(target)
+    setCart(copiedCart)
+    setMennota(copiedOrder.mennota ?? '')
+    setNotes(copiedOrder.notes ?? '')
+    setTransportadora(terms.transportadora)
+    setCondPag(terms.condPag)
+    setIsPending(false)
+    setCopySource(copyNotice(copiedOrder))
+    // Filial do pedido, se ainda ativa (ou a única): vai direto ao carrinho.
+    // Senão para no passo 1, com o cliente já marcado, para escolher a filial
+    const copiedBranch = branchForCopy(copiedOrder.branch?.id, allBranches)
+    setBranch(copiedBranch)
+    setStep(copiedBranch ? 2 : 1)
+
+    if (missing.length === 0) return
+    const alertMissing = (left: typeof missing) =>
+      Alert.alert('Parte do pedido não foi copiada', missingItemsMessage(left))
+    const codes = missingCodes(missing)
+    if (!networkAvailable || codes.length === 0) {
+      alertMissing(missing)
+      return
+    }
+    // Produto fora dos 500 da lista salva (plano 036): busca por código e
+    // junta ao carrinho; o aviso fica só para o que faltar depois disso
+    fetchProductsByCodes(codes)
+      .then((fetched) => {
+        if (prefilledKeyRef.current !== key) return
+        const { cart: found, missing: stillMissing } = cartFromOrder(missing, fetched)
+        if (fetched.length > 0) setExtraProducts((prev) => mergeProducts(prev, fetched))
+        if (found.length > 0) setCart((prev) => [...prev, ...found])
+        if (stillMissing.length > 0) alertMissing(stillMissing)
+      })
+      .catch(() => {
+        if (prefilledKeyRef.current === key) alertMissing(missing)
+      })
+  }, [
+    copyOrderId,
+    copyParams.copyKey,
+    copiedOrder,
+    copiedOrderQuery.fetchStatus,
+    copiedOrderQuery.isError,
+    copiedOrderQuery.error,
+    allCustomers,
+    customerDetail.data,
+    customerDetail.isError,
+    customerDetail.error,
+    networkAvailable,
+    allBranches,
+    allProducts,
+    extraProducts,
+    transportadoras,
+    condPags,
+    canChangeCarrier,
+    canChangePaymentTerms,
+    router,
+  ])
 
   function handleStep1Complete(c: Customer, b: Branch) {
     setCustomer(c)
@@ -948,6 +1128,12 @@ export default function NovoPedidoScreen() {
         )}
         {step === 2 && (
           <View style={{ flex: 1 }}>
+            {copySource && (
+              <View style={styles.copyNotice} testID="copy-notice">
+                <Copy size={16} color={colors.brand.primary} strokeWidth={1.5} />
+                <Text style={styles.copyNoticeText}>{copySource}</Text>
+              </View>
+            )}
             <Step2
               cart={cart}
               customerUf={customer?.uf}
@@ -1106,6 +1292,22 @@ const styles = StyleSheet.create({
     color: colors.brand.primary,
   },
   confirmBtn: { marginTop: spacing.md },
+  copyNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    backgroundColor: colors.brand.tint,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  copyNoticeText: {
+    flex: 1,
+    fontFamily: typography.fontFamily.body,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.brand.dark,
+  },
   backBtn: { marginTop: spacing.sm, backgroundColor: colors.neutral.white },
   cancelBtn: { marginTop: spacing.xs, marginBottom: spacing.lg },
   selectedCard: {
