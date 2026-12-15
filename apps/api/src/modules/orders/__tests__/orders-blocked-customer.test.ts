@@ -46,6 +46,8 @@ beforeEach(() => {
     status: 'PENDING',
   })
   prismaMock.order.update.mockResolvedValue({ id: ORDER })
+  // A edição só grava com o pedido ainda PENDING (UPDATE condicional)
+  prismaMock.order.updateMany.mockResolvedValue({ count: 1 })
 })
 
 const headers = () => ({ authorization: `Bearer ${token}` })
