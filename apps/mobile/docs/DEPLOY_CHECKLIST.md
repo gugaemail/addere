@@ -139,20 +139,49 @@ Já aconteceu: em 07/10/2026 o canal `production` ainda tinha, como update mais
 recente, um de **três meses antes marcado com runtime 1.0.0**, enquanto a loja
 estava na 1.1.1. Nunca chegou a ninguém.
 
-- [ ] Env explícita no comando, nunca confiando no `.env` do disco, e com a
-      versão **igual à que está publicada na loja**:
+**E as três variáveis certas não bastam se o cache do Metro estiver sujo.** O
+`EXPO_PUBLIC_*` é embutido no código na hora em que o Metro transforma o
+arquivo, e a transformação fica em cache. Se o último export da máquina foi com
+outra env (staging, dev, outra versão), o Metro reaproveita o `env.ts` antigo e
+o pacote sai com a URL velha, sem erro e sem aviso.
+
+Já aconteceu: em 14/12/2026 o primeiro export da OTA de produção saiu com
+`addere-api-staging` no pacote **Android** (o iOS, exportado pela primeira vez,
+saiu certo), porque uma OTA de staging tinha sido exportada uma hora antes. Foi
+pego na conferência do `.hbc` antes de publicar; publicado, todo Android em
+campo ficaria falando com o banco de staging.
+
+- [ ] Env explícita no comando, nunca confiando no `.env` do disco, com a
+      versão **igual à que está publicada na loja** e o cache limpo. O caminho
+      seguro é exportar, conferir o pacote e só então publicar **o pacote
+      conferido** (`--skip-bundler` lê a pasta `dist`, que o Git ignora):
 
 ```bash
-EXPO_PUBLIC_API_URL=https://api.addere.com.br \
-EXPO_PUBLIC_APP_ENV=production \
-EXPO_PUBLIC_APP_VERSION=1.1.1 \
-npx eas-cli@latest update --channel production --environment production --message "<o que mudou>"
+cd apps/mobile
+export EXPO_PUBLIC_API_URL=https://api.addere.com.br
+export EXPO_PUBLIC_APP_ENV=production
+export EXPO_PUBLIC_APP_VERSION=1.1.1
+
+# 1. Exporta sem cache, com a env do EAS (o DSN do Sentry). No Windows o
+#    env:exec roda pelo cmd.exe: o comando entre aspas não pode ter aspas dentro
+npx eas-cli@latest env:exec production "npx expo export --clear --platform all --output-dir dist --dump-sourcemap"
+
+# 2. Confere ANTES de publicar (um resultado por plataforma)
+grep -a -c -F https://api.addere.com.br dist/_expo/static/js/*/*.hbc   # 1 em cada
+grep -a -c -F addere-api-staging dist/_expo/static/js/*/*.hbc          # 0
+grep -a -c -F 192.168. dist/_expo/static/js/*/*.hbc                    # 0
+grep -a -c -F ingest dist/_expo/static/js/*/*.hbc                      # maior que 0 (Sentry)
+
+# 3. Publica exatamente o que foi conferido
+npx eas-cli@latest update --channel production --environment production --skip-bundler --message "<o que mudou>"
 ```
 
-- [ ] `--environment production` no comando. É ele que traz do EAS a
-      `EXPO_PUBLIC_SENTRY_DSN`; sem ele, o OTA sai sem Sentry. Depois de
-      publicar, o `.hbc` em `dist/_expo/static/js/<plataforma>/` tem de conter
-      `https://api.addere.com.br` e `sentry.io`, e nenhum `192.168.`
+- [ ] Se for publicar direto, sem a conferência, pelo menos com `--clear-cache`:
+      `npx eas-cli@latest update --channel production --environment production --clear-cache --message "<o que mudou>"`
+
+- [ ] `--environment production` no comando (e o `env:exec production` no
+      export). É ele que traz do EAS a `EXPO_PUBLIC_SENTRY_DSN`; sem ele, o OTA
+      sai sem Sentry
 
 - [ ] Antes de publicar, conferir o que a config resolve com essa env — se sair
       `Addere Dev` ou `com.addere.app.dev`, a env não foi aplicada:
@@ -172,7 +201,9 @@ EXPO_PUBLIC_APP_ENV=production EXPO_PUBLIC_APP_VERSION=1.1.1 node -e "const c=re
       novo, permissão, `app.config.js`, versão de SDK) exige **build**, não OTA
 - [ ] Depois de publicar: abrir o app num aparelho real, fechar pelo
       gerenciador de tarefas e reabrir (OTA só troca o bundle no restart), e
-      confirmar que a tela chama a API certa
+      confirmar que a tela chama a API certa. No Android costuma precisar de
+      **dois** ciclos de fechar e abrir (14/12/2026: o iPhone pegou no
+      primeiro, o Android só no segundo)
 
 ### Versões no ar (19/10/2026)
 
@@ -184,19 +215,45 @@ EXPO_PUBLIC_APP_ENV=production EXPO_PUBLIC_APP_VERSION=1.1.1 node -e "const c=re
 
 Enquanto houver aparelho Android no build 22, todo OTA sai **duas vezes**: o
 comando acima, com `1.1.1`, e de novo só para o Android, com a versão do
-build 22:
+build 22. O export de novo **sem cache** é obrigatório aqui: a versão também é
+embutida no código, e o cache do export 1.1.1 recém-feito a manteria:
 
 ```bash
-EXPO_PUBLIC_API_URL=https://api.addere.com.br \
-EXPO_PUBLIC_APP_ENV=production \
-EXPO_PUBLIC_APP_VERSION=1.1.0 \
-npx eas-cli@latest update --channel production --platform android --environment production --message "<o que mudou>"
+export EXPO_PUBLIC_APP_VERSION=1.1.0   # as outras duas continuam as de produção
+npx eas-cli@latest env:exec production "npx expo export --clear --platform android --output-dir dist --dump-sourcemap"
+grep -a -c -F https://api.addere.com.br dist/_expo/static/js/android/*.hbc   # 1
+npx eas-cli@latest update --channel production --platform android --environment production --skip-bundler --message "Android 1.1.0: mesmo JS do OTA 1.1.1 (<o que mudou>)"
 ```
 
 Isso só funciona enquanto nenhum módulo nativo novo entrar no app. Desde o
 build 22, a única mudança nativa foi o `expo-build-properties` (R8), que só age
 na compilação. Com módulo nativo novo, o OTA 1.1.0 quebraria o app do build 22,
 e o Android passa a depender só do build novo.
+
+**Último OTA de produção:** 14/12/2026, `main` 434d717 (fase 7 e planos 049/050).
+Grupos `45eb71c0-3224-4a66-a2e1-f6df42ad599b` (1.1.1) e
+`ef9471a1-b360-43cd-848f-76d581c96ac3` (1.1.0). Para voltar atrás, republicar os
+anteriores: `c493bca8-71df-40e7-a017-fd1245108650` (1.1.1) e
+`005c21e3-e21d-4922-8850-b991da2a0a16` (1.1.0), com
+`npx eas-cli@latest update:republish --group <id>`.
+
+### OTA de staging (canal `preview`)
+
+O app "Addere Staging" (`com.addere.app.staging`) vem do perfil `preview`, que
+não define `EXPO_PUBLIC_APP_VERSION`: o runtime dele é **1.0.0**, não o da loja.
+O build Android de staging é de 24/09/2026 e aceita OTA; o de iOS (15/09) tem
+versões nativas mais antigas que as de hoje e precisa de build novo antes.
+
+```bash
+cd apps/mobile
+EXPO_PUBLIC_API_URL=https://addere-api-staging.onrender.com \
+EXPO_PUBLIC_APP_ENV=staging \
+EXPO_PUBLIC_APP_VERSION=1.0.0 \
+npx eas-cli@latest update --channel preview --environment preview --platform android --clear-cache --message "<o que mudou>"
+```
+
+Depois de qualquer OTA de staging, a próxima de produção **tem** de exportar sem
+cache: foi exatamente essa sequência que sujou o pacote em 14/12/2026.
 
 De 05/10 a 19/10/2026, nenhum OTA chegou ao Android: todos saíram como 1.1.1, e
 o Android estava no 1.1.0. Quando todos os aparelhos Android mostrarem 1.1.1 em
