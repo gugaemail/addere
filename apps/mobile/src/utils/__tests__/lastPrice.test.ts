@@ -11,7 +11,12 @@ import {
   lastPriceResultText,
 } from '../lastPrice'
 
-function last(productId: string, unitPrice: number, document = '004512'): LastPriceItem {
+function last(
+  productId: string,
+  unitPrice: number,
+  document = '004512',
+  documentKind: LastPriceItem['documentKind'] = 'invoice'
+): LastPriceItem {
   return {
     productId,
     productCode: productId.toUpperCase(),
@@ -19,6 +24,7 @@ function last(productId: string, unitPrice: number, document = '004512'): LastPr
     quantity: 10,
     date: '2026-11-05',
     document,
+    documentKind,
   }
 }
 
@@ -43,10 +49,22 @@ describe('lastPriceParts e lastPriceLabel', () => {
     })
   })
 
-  it('a linha do catálogo junta as duas partes', () => {
+  it('a linha do catálogo põe a data antes do documento', () => {
     expect(lastPriceLabel(last('p1', 12.3, '000123'))).toBe(
-      'Último: R$ 12,30 · NF 000123 · 05/11/26'
+      'Último: R$ 12,30 · 05/11/26 · NF 000123'
     )
+  })
+
+  it('consulta sobre pedidos: "Pedido" no lugar de "NF"', () => {
+    const fromOrder = last('p1', 12.3, '021880', 'order')
+    expect(lastPriceParts(fromOrder).meta).toBe('Pedido 021880 · 05/11/26')
+    expect(lastPriceLabel(fromOrder)).toBe('Último: R$ 12,30 · 05/11/26 · Pedido 021880')
+  })
+
+  it('sem origem conhecida (ou resposta sem o campo): "Doc."', () => {
+    expect(lastPriceParts(last('p1', 12.3, '000123', null)).meta).toBe('Doc. 000123 · 05/11/26')
+    const { documentKind: _omit, ...withoutKind } = last('p1', 12.3, '000123')
+    expect(lastPriceParts(withoutKind as LastPriceItem).meta).toBe('Doc. 000123 · 05/11/26')
   })
 })
 
@@ -107,14 +125,14 @@ describe('applyLastPricesToCart', () => {
 })
 
 describe('textos da troca em todos', () => {
-  it('resultado no singular e no plural, com e sem itens sem nota', () => {
+  it('resultado no singular e no plural, com e sem itens sem compra anterior', () => {
     expect(lastPriceResultText({ updated: 1, withoutHistory: 0 })).toEqual({
       title: '1 item atualizado',
       detail: null,
     })
     expect(lastPriceResultText({ updated: 2, withoutHistory: 1 })).toEqual({
       title: '2 itens atualizados',
-      detail: '1 sem nota anterior',
+      detail: '1 sem compra anterior',
     })
   })
 
