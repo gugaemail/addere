@@ -5,6 +5,7 @@ import { Plus, Minus, Search } from 'lucide-react-native'
 import { usePedido, useAtualizarPedido } from '../../../../src/hooks/usePedidos'
 import { useCatalog } from '../../../../src/hooks/useCatalog'
 import { useDebouncedValue } from '../../../../src/hooks/useDebounce'
+import { useBranches } from '../../../../src/hooks/useBranches'
 import { useTransportadoras } from '../../../../src/hooks/useTransportadoras'
 import { useCondPags } from '../../../../src/hooks/useCondPags'
 import { useLastPrices } from '../../../../src/hooks/useLastPrices'
@@ -15,6 +16,7 @@ import {
 } from '../../../../src/hooks/useFieldConfig'
 import { useAuthStore } from '../../../../src/store/auth.store'
 import { fmtMoeda } from '../../../../src/utils/format'
+import { branchLabel } from '../../../../src/utils/branchLabel'
 import { getApiErrorMessage } from '../../../../src/lib/errors'
 import { colors, spacing, radius, typography } from '../../../../src/theme'
 import { Button } from '../../../../src/components/ui/Button'
@@ -52,6 +54,9 @@ export default function EditarPedidoScreen() {
   const { mutate: atualizar, isPending: isSaving } = useAtualizarPedido()
 
   const [cart, setCart] = useState<CartItem[]>([])
+  // Filial: dá para trocar enquanto o pedido não foi enviado (esta tela só
+  // abre pedido PENDING, e a API recusa a edição depois do envio)
+  const [branchId, setBranchId] = useState<string | null>(null)
   const [transportadora, setTransportadora] = useState<Transportadora | null>(null)
   const [condPag, setCondPag] = useState<CondPag | null>(null)
   const [mennota, setMennota] = useState('')
@@ -61,6 +66,7 @@ export default function EditarPedidoScreen() {
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search)
 
+  const { data: branches = [], isLoading: loadingBranches } = useBranches()
   const { data: transportadoras = [], isLoading: loadingTransp } = useTransportadoras()
   const { data: condPags = [], isLoading: loadingCond } = useCondPags()
   // Modo dos seletores, escolhido pela empresa no painel (plano 049). A ficha
@@ -112,6 +118,7 @@ export default function EditarPedidoScreen() {
   useEffect(() => {
     if (!order || initialized) return
     setCart(order.items.map(cartItemFromOrderItem))
+    setBranchId(order.branch?.id ?? null)
     setMennota(order.mennota ?? '')
     setNotes(order.notes ?? '')
     if (order.transportadora) {
@@ -128,6 +135,15 @@ export default function EditarPedidoScreen() {
   }, [order, initialized])
 
   const total = cartTotal(cart)
+
+  // Filial escolhida: a da lista de ativas; a do pedido, se foi desativada
+  // depois dele (continua valendo até o vendedor trocar)
+  const currentBranch =
+    branches.find((b) => b.id === branchId) ??
+    (order?.branch && order.branch.id === branchId ? order.branch : null)
+  const selectedBranch = currentBranch
+    ? { id: currentBranch.id, nome: branchLabel(currentBranch, branches) }
+    : null
 
   function addProduct(product: Product) {
     clearError('form')
@@ -154,6 +170,9 @@ export default function EditarPedidoScreen() {
       {
         id,
         input: {
+          // Só a troca vai: a filial atual pode ter sido desativada depois do
+          // pedido, e mandá-la de novo faria a API recusar a edição
+          branchId: branchId && branchId !== order?.branch?.id ? branchId : undefined,
           transportId: transportadora?.id,
           condId: condPag?.id,
           mennota: mennota || undefined,
@@ -192,6 +211,24 @@ export default function EditarPedidoScreen() {
       contentContainerStyle={{ padding: spacing.md, paddingBottom: spacing.xl }}
     >
       <Stack.Screen options={{ title: 'Editar pedido' }} />
+
+      {/* Filial: só com mais de uma ativa — com uma, não há o que trocar */}
+      {branches.length > 1 && (
+        <PickerField
+          label="Filial"
+          selected={selectedBranch}
+          items={branches.map((b) => ({
+            id: b.id,
+            nome: branchLabel(b, branches),
+            code: b.idProtheus,
+          }))}
+          onSelect={(item) => {
+            if (item) setBranchId(item.id)
+          }}
+          loading={loadingBranches}
+          allowNone={false}
+        />
+      )}
 
       {/* Itens */}
       <View style={orderFormStyles.fieldBox}>

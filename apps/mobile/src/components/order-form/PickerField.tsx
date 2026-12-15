@@ -18,7 +18,8 @@ interface PickerItem {
 // `error` exibe borda vermelha + mensagem inline (mesmo visual do Input).
 // `mode` (plano 049, escolhido por empresa no painel): LIST é a lista em linha
 // de sempre; SEARCH abre uma folha com campo de busca. O `disabled` é igual
-// nos dois modos.
+// nos dois modos. `allowNone={false}` tira o "— Nenhum —" da lista: campo que
+// não pode ficar vazio, como a filial do pedido.
 export function PickerField({
   label,
   selected,
@@ -28,6 +29,7 @@ export function PickerField({
   disabled,
   error,
   mode = 'LIST',
+  allowNone = true,
 }: {
   label: string
   selected: PickerItem | null
@@ -37,6 +39,7 @@ export function PickerField({
   disabled?: boolean
   error?: string
   mode?: PickerMode
+  allowNone?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const searchMode = mode === 'SEARCH'
@@ -90,15 +93,17 @@ export function PickerField({
       )}
       {open && !searchMode && (
         <View style={s.pickerList}>
-          <TouchableOpacity
-            style={s.pickerItem}
-            onPress={() => {
-              onSelect(null)
-              setOpen(false)
-            }}
-          >
-            <Text style={s.pickerItemText}>— Nenhum —</Text>
-          </TouchableOpacity>
+          {allowNone && (
+            <TouchableOpacity
+              style={s.pickerItem}
+              onPress={() => {
+                onSelect(null)
+                setOpen(false)
+              }}
+            >
+              <Text style={s.pickerItemText}>— Nenhum —</Text>
+            </TouchableOpacity>
+          )}
           {items.map((item) => (
             <TouchableOpacity
               key={item.id}

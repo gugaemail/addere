@@ -315,7 +315,9 @@ export type OrderStatus = 'PENDING' | 'SYNCED' | 'CANCELLED'
 export interface OrderItemDetail {
   id: string
   productId: string
-  product: Pick<Product, 'id' | 'name' | 'unit'>
+  // protheusCode chega da API desde a cópia de pedido; ausente no que ficou
+  // salvo no aparelho antes dela
+  product: Pick<Product, 'id' | 'name' | 'unit'> & { protheusCode?: string | null }
   quantity: string
   unitPrice: string
   discount: string
@@ -341,7 +343,9 @@ export interface Order {
   createdAt: string
   // uf: o preço de tabela do item adicionado na edição depende dela
   customer: Pick<Customer, 'id' | 'name' | 'document'> & { uf?: string | null }
-  branch: { id: string; name: string; idProtheus: string | null } | null
+  // cnpj chega da API desde a troca de filial na edição; ausente no que ficou
+  // salvo no aparelho antes dela
+  branch: { id: string; name: string; idProtheus: string | null; cnpj?: string | null } | null
   transportadora: { id: string; nome: string } | null
   condPag: { id: string; nome: string } | null
   items: OrderItemDetail[]
@@ -381,6 +385,8 @@ export interface CreateOrderInput {
 }
 
 export interface UpdateOrderInput {
+  /** Troca a filial do pedido ainda não enviado; ausente, fica a atual */
+  branchId?: string
   transportId?: string
   condId?: string
   emissao?: string

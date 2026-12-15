@@ -9,11 +9,14 @@ const orderInclude = {
   customer: { select: { id: true, name: true, document: true, uf: true } },
   // Quem criou — o gerente vê os pedidos da equipe e precisa saber de quem é
   user: { select: { id: true, name: true } },
-  branch: { select: { id: true, name: true, idProtheus: true } },
+  // cnpj: o app distingue filiais de mesmo nome no detalhe e na edição
+  branch: { select: { id: true, name: true, idProtheus: true, cnpj: true } },
   transportadora: { select: { id: true, nome: true } },
   condPag: { select: { id: true, nome: true } },
   items: {
-    include: { product: { select: { id: true, name: true, unit: true } } },
+    // protheusCode: copiar o pedido no app acha pelo código o produto que
+    // ficou fora dos 500 da lista salva no aparelho (plano 036)
+    include: { product: { select: { id: true, name: true, unit: true, protheusCode: true } } },
   },
 } as const
 
@@ -199,18 +202,29 @@ export async function updateOrder(
   const { items: itemsWithTotals, orderTotal } = priceOrderItems(input.items, defaultPrices)
 
   return prisma.$transaction(async (tx) => {
-    await tx.orderItem.deleteMany({ where: { orderId } })
-    return tx.order.update({
-      where: { id: orderId },
+    // Só grava se o pedido ainda está PENDING: o envio ao Protheus pode ter
+    // começado depois da leitura acima. O UPDATE condicional trava a linha até
+    // o fim da transação, e o claim do envio (orders.sync) espera por ele e lê
+    // o pedido já editado. Sem isto, o Protheus podia receber a filial antiga
+    // enquanto o banco ficava com a nova
+    const { count } = await tx.order.updateMany({
+      where: { id: orderId, status: 'PENDING' },
       data: {
+        ...(input.branchId ? { branchId: input.branchId } : {}),
         transportId: input.transportId ?? null,
         condId: input.condId ?? null,
         emissao: input.emissao ? new Date(input.emissao) : null,
         mennota: input.mennota,
         notes: input.notes,
         total: orderTotal,
-        items: { create: itemsWithTotals },
       },
+    })
+    if (count === 0) throw unprocessable('Apenas pedidos pendentes podem ser editados')
+
+    await tx.orderItem.deleteMany({ where: { orderId } })
+    return tx.order.update({
+      where: { id: orderId },
+      data: { items: { create: itemsWithTotals } },
       include: orderInclude,
     })
   })
