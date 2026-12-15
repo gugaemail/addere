@@ -7,7 +7,7 @@ import { useAppConfig, useFieldVisible } from './useFieldConfig'
 const EMPTY = new Map<string, LastPriceItem>()
 
 /**
- * Último preço faturado de cada produto para o cliente (plano 050), por id de
+ * Último preço de cada produto para o cliente (plano 050), por id de
  * produto. Só consulta com a função ligada para a empresa, o preço unitário
  * visível no app e um cliente escolhido. Vazio enquanto carrega, em erro ou
  * sem sinal e sem cache: o pedido segue com o preço da tabela.

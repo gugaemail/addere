@@ -27,6 +27,7 @@ import {
   isLastDayOfMonthSaoPaulo,
   isSuspiciousUnitPrice,
   maxRowsInMetadata,
+  salesDocumentKind,
   salesHasUnitPrice,
   salesValueExpression,
   saoPauloHour,
@@ -642,12 +643,14 @@ async function section050(company: CompanyRow): Promise<Report> {
   const expression = query ? salesValueExpression(query.sql) : null
   const shown = expression && expression.length > 80 ? `${expression.slice(0, 77)}...` : expression
   const priceHidden = hiddenFields(company.fieldConfig).includes('orderItem.unitPrice')
+  const kind = query ? salesDocumentKind(query.sql) : null
+  const kindText = kind === 'order' ? 'pedido' : kind === 'invoice' ? 'nota' : 'não identificado'
   const lines = [
     `último preço ${lastPrice.enabled ? 'ligado' : 'desligado'} (notas dos últimos ${lastPrice.maxAgeDays} dias)`,
     `Inteligência ${company.intelligenceEnabled ? 'ligada' : 'desligada'}`,
     query
       ? `consulta de vendas publicada (v${query.version}): valor = ${shown ?? '?'}; ` +
-        `${salesHasUnitPrice(query.sql) ? 'traz' : 'não traz'} preco_unit`
+        `${salesHasUnitPrice(query.sql) ? 'traz' : 'não traz'} preco_unit; documento: ${kindText}`
       : 'consulta de vendas não publicada',
     `notas em 365 dias: ${notes} item(ns), ${withPrice} com preço unitário`,
     `preço unitário ${priceHidden ? 'oculto' : 'visível'} no app`,

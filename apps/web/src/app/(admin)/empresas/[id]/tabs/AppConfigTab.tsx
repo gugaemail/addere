@@ -6,7 +6,11 @@ import type { CompanyAppConfig, PickerMode } from '@addere/types'
 import { useCompanyAppConfig, useLastPriceStatus, useSaveAppConfig } from '@/hooks/useCompany'
 import { Button } from '@/components/ui/Button'
 import { Switch } from '@/components/ui/Switch'
-import { lastPriceWarnings, type LastPriceWarning } from '@/lib/last-price-status'
+import {
+  lastPriceSourceText,
+  lastPriceWarnings,
+  type LastPriceWarning,
+} from '@/lib/last-price-status'
 
 // Opções do app por empresa (planos 049 e 050). O padrão de cada opção é o
 // comportamento de antes; nada muda para os vendedores até alguém salvar aqui.
@@ -34,26 +38,34 @@ const selectClass =
 
 const codeClass = 'bg-[var(--bg-subtle)] px-1 rounded font-mono text-xs'
 
+// A coluna do preço depende do que a consulta de vendas lê: notas ou pedidos
+const UNIT_PRICE_COLUMNS = (
+  <>
+    <code className={codeClass}>D2_PRCVEN AS preco_unit</code> se ela lê as notas (SD2), ou{' '}
+    <code className={codeClass}>C6_PRCVEN AS preco_unit</code> se lê os pedidos (SC6)
+  </>
+)
+
 // Texto de cada aviso da seção "Último preço do cliente" (plano 050)
 const WARNING_TEXT: Record<LastPriceWarning, React.ReactNode> = {
   'intelligence-off':
-    'O último preço vem das notas fiscais que a Inteligência sincroniza. Com a Inteligência desligada, nada aparece no app.',
+    'O último preço vem das vendas que a Inteligência sincroniza (notas ou pedidos). Com a Inteligência desligada, nada aparece no app.',
   'sales-not-published': (
     <>
       Nenhuma consulta de vendas está publicada. Em Inteligência → Consultas → Vendas, publique a
-      consulta com <code className={codeClass}>D2_PRCVEN AS preco_unit</code> e rode a Carga inicial
-      para preencher os últimos 13 meses.
+      consulta com o preço unitário: {UNIT_PRICE_COLUMNS}. Depois rode a Carga inicial para
+      preencher os últimos 13 meses.
     </>
   ),
   'sales-without-unit-price': (
     <>
       A consulta de vendas publicada não traz o preço unitário. Em Inteligência → Consultas →
-      Vendas, acrescente <code className={codeClass}>D2_PRCVEN AS preco_unit</code>, publique e rode
-      a Carga inicial para preencher os últimos 13 meses.
+      Vendas, acrescente {UNIT_PRICE_COLUMNS}. Depois publique e rode a Carga inicial para preencher
+      os últimos 13 meses.
     </>
   ),
   'no-notes-with-price':
-    'A consulta já traz o preço unitário, mas nenhuma nota foi carregada com ele ainda. Rode a Carga inicial.',
+    'A consulta já traz o preço unitário, mas nenhuma venda foi carregada com ele ainda. Rode a Carga inicial.',
   'price-hidden':
     'O preço unitário está oculto no app. Com ele oculto, o último preço não aparece.',
 }
@@ -148,17 +160,17 @@ export function AppConfigTab({ companyId }: { companyId: string }) {
             <Switch
               checked={lastPrice.enabled}
               onChange={(enabled) => setLastPrice({ ...lastPrice, enabled })}
-              label="Mostrar o último preço faturado"
+              label="Mostrar o último preço do cliente"
             />
             <p className="text-xs text-[var(--text-muted)] mt-1.5">
-              No catálogo e em cada item do pedido, o app mostra o preço da última nota fiscal de
-              venda do produto para o cliente. O vendedor escolhe usar esse preço num item ou em
-              todos; o app nunca troca o preço sozinho.
+              No catálogo e em cada item do pedido, o app mostra o preço da última venda do produto
+              para o cliente: a nota fiscal ou o pedido, conforme a consulta de vendas. O vendedor
+              escolhe usar esse preço num item ou em todos; o app nunca troca o preço sozinho.
             </p>
           </div>
 
           <label className="flex flex-wrap items-center gap-3">
-            <span className="text-sm text-[var(--text-secondary)]">Notas dos últimos</span>
+            <span className="text-sm text-[var(--text-secondary)]">Vendas dos últimos</span>
             <select
               value={lastPrice.maxAgeDays}
               onChange={(e) => setLastPrice({ ...lastPrice, maxAgeDays: Number(e.target.value) })}
@@ -175,6 +187,12 @@ export function AppConfigTab({ companyId }: { companyId: string }) {
               ))}
             </select>
           </label>
+
+          {lastPrice.enabled && lastPriceStatus && lastPriceSourceText(lastPriceStatus) && (
+            <p className="text-xs text-[var(--text-secondary)]">
+              {lastPriceSourceText(lastPriceStatus)}
+            </p>
+          )}
 
           {lastPrice.enabled && lastPriceStatus && (
             <ul className="space-y-2">
