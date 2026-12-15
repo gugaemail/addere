@@ -1,7 +1,7 @@
 import React from 'react'
 import { View, Text, ScrollView, StyleSheet, Alert, type ViewProps } from 'react-native'
 import { useLocalSearchParams, Stack, useRouter } from 'expo-router'
-import { RefreshCw, SearchCheck, Pencil } from 'lucide-react-native'
+import { Copy, RefreshCw, SearchCheck, Pencil } from 'lucide-react-native'
 import {
   usePedido,
   useSincronizarPedido,
@@ -14,6 +14,9 @@ import { Card } from '../../../../src/components/ui/Card'
 import { LoadingState } from '../../../../src/components/Skeleton'
 import { colors, spacing, typography } from '../../../../src/theme'
 import { useFieldVisible } from '../../../../src/hooks/useFieldConfig'
+import { useBranches } from '../../../../src/hooks/useBranches'
+import { branchLabel } from '../../../../src/utils/branchLabel'
+import { generateUuid } from '../../../../src/utils/uuid'
 import { useQueryClient } from '@tanstack/react-query'
 import { fmtMoeda, fmtQtd, fmtData, formatDocument } from '../../../../src/utils/format'
 import { STATUS_BADGE, STATUS_LABEL } from '../../../../src/utils/orderStatus'
@@ -47,6 +50,8 @@ export default function PedidoDetailScreen() {
   const { mutate: sincronizar, isPending: isSyncing } = useSincronizarPedido()
   const { mutate: consultarStatus, isPending: isChecking } = useConsultarStatusPedido()
   const { mutate: cancelar } = useCancelarPedido()
+  // Filiais ativas: distinguem no rótulo duas filiais de mesmo nome
+  const { data: branches = [] } = useBranches()
   // Gerente vê os pedidos da equipe, mas não edita nem cancela: isso é do dono
   const isManager = useIsManager()
 
@@ -63,6 +68,12 @@ export default function PedidoDetailScreen() {
   const showEncolhimento = useFieldVisible('orderItem.encolhimento')
   const showXcrav = useFieldVisible('orderItem.xcrav')
   const showTara = useFieldVisible('orderItem.tara')
+
+  // Copiar: abre um pedido novo com cliente, filial, itens e condições deste.
+  // O copyKey faz cada toque abrir uma cópia nova, mesmo do mesmo pedido
+  function handleCopy() {
+    router.push({ pathname: '/novo-pedido', params: { copyOrderId: id, copyKey: generateUuid() } })
+  }
 
   function handleSync() {
     sincronizar(id, {
@@ -152,7 +163,7 @@ export default function PedidoDetailScreen() {
         <InfoRow label="Cliente" value={order.customer.name} />
         {isManager && order.user && <InfoRow label="Vendedor" value={order.user.name} />}
         <InfoRow label="CNPJ/CPF" value={formatDocument(order.customer.document)} />
-        <InfoRow label="Filial" value={order.branch?.name ?? null} />
+        <InfoRow label="Filial" value={order.branch ? branchLabel(order.branch, branches) : null} />
         {showTransportadora && (
           <InfoRow label="Transportadora" value={order.transportadora?.nome ?? null} />
         )}
@@ -250,6 +261,20 @@ export default function PedidoDetailScreen() {
           icon={<SearchCheck size={16} color={buttonForeground.secondary} strokeWidth={1.5} />}
         >
           Atualizar Status Protheus
+        </Button>
+      )}
+
+      {/* Copiar vale para qualquer status; o gerente não cria pedido */}
+      {!isManager && (
+        <Button
+          testID="btn-copiar-pedido"
+          variant="secondary"
+          size="lg"
+          style={s.actionBtn}
+          onPress={handleCopy}
+          icon={<Copy size={16} color={buttonForeground.secondary} strokeWidth={1.5} />}
+        >
+          Copiar pedido
         </Button>
       )}
     </ScrollView>

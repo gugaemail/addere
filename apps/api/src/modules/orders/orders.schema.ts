@@ -32,6 +32,9 @@ export const createOrderSchema = z.object({
 export type CreateOrderInput = z.infer<typeof createOrderSchema>
 
 export const updateOrderSchema = z.object({
+  // Troca de filial do pedido ainda não enviado. Ausente, a filial fica como
+  // está (app antigo não manda o campo)
+  branchId: z.string().min(1, { message: 'Filial inválida' }).optional(),
   transportId: z.string().min(1).optional(),
   condId: z.string().min(1).optional(),
   emissao: z.string().datetime({ offset: true }).optional(),
