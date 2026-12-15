@@ -1,14 +1,17 @@
-// Último preço faturado por produto para um cliente (plano 050).
+// Último preço por produto para um cliente (plano 050).
 //
-// Fonte: a nota fiscal de venda que a Inteligência sincroniza (SalesItem). Só
-// entra item com preço unitário (a coluna opcional preco_unit da consulta de
-// vendas); o `amount` NÃO serve, porque é o que cada empresa escolheu como
-// valor (na referência, D2_VALBRUT, com impostos).
+// Fonte: a venda que a Inteligência sincroniza (SalesItem), que é a nota
+// fiscal (SD2) ou o pedido (SC5/SC6), conforme a consulta de vendas da
+// empresa. Só entra item com preço unitário (a coluna opcional preco_unit da
+// consulta); o `amount` NÃO serve, porque é o que cada empresa escolheu como
+// valor (na referência, D2_VALBRUT, com impostos). O documentKind diz ao app
+// se o número é de nota ou de pedido.
 import { prisma } from '@addere/db'
 import type { Prisma } from '@prisma/client'
 import { addDaysToYmd, resolveAppConfig, saoPauloYmd } from '@addere/types'
 import type { LastPriceItem, LastPricesDto, UserRole } from '@addere/types'
 import { notFound } from '../../lib/errors'
+import { salesDocumentKind } from '../ops/impact-check'
 import { customerWhere, resolveViewerScope } from '../users/data-scope'
 
 /** Teto de linhas lidas: o cliente que compra muito não pode pesar na rota */
@@ -74,11 +77,20 @@ export async function getLastPrices(
   }
   if (latest.size === 0) return { enabled: true, items: [] }
 
-  // Só produto ativo do catálogo: o app não tem o que fazer com o resto
-  const products = await prisma.product.findMany({
-    where: { companyId, active: true, protheusCode: { in: [...latest.keys()] } },
-    select: { id: true, protheusCode: true },
-  })
+  // Só produto ativo do catálogo: o app não tem o que fazer com o resto.
+  // A consulta publicada diz se o número é de nota ou de pedido
+  const [products, query] = await Promise.all([
+    prisma.product.findMany({
+      where: { companyId, active: true, protheusCode: { in: [...latest.keys()] } },
+      select: { id: true, protheusCode: true },
+    }),
+    prisma.intelQuery.findFirst({
+      where: { companyId, name: 'SALES', published: true },
+      orderBy: { version: 'desc' },
+      select: { sql: true },
+    }),
+  ])
+  const documentKind = query ? salesDocumentKind(query.sql) : null
 
   const items: LastPriceItem[] = []
   for (const product of products) {
@@ -91,6 +103,7 @@ export async function getLastPrices(
       quantity: Number(row.quantity),
       date: row.date.toISOString().slice(0, 10),
       document: row.orderRef,
+      documentKind,
     })
   }
   return { enabled: true, items }

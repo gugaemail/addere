@@ -5,6 +5,8 @@ import {
   findDuplicateOrderGroups,
   isSuspiciousUnitPrice,
   maxRowsInMetadata,
+  salesColumnExpression,
+  salesDocumentKind,
   salesHasUnitPrice,
   salesValueExpression,
   urlHostOnly,
@@ -173,5 +175,58 @@ describe('salesHasUnitPrice', () => {
   it('sem a coluna, false', () => {
     expect(salesHasUnitPrice('SELECT D2_VALBRUT AS valor FROM x')).toBe(false)
     expect(salesHasUnitPrice('SELECT D2_PRCVEN AS preco_unitario FROM x')).toBe(false)
+  })
+})
+
+describe('salesColumnExpression', () => {
+  it('a expressão de qualquer coluna, inteira mesmo com vírgula dentro', () => {
+    const sql = 'SELECT C5_NUM AS pedido, ROUND(C6_PRCVEN, 2) AS preco_unit FROM x'
+    expect(salesColumnExpression(sql, 'preco_unit')).toBe('ROUND(C6_PRCVEN, 2)')
+    expect(salesColumnExpression(sql, 'pedido')).toBe('C5_NUM')
+    expect(salesColumnExpression(sql, 'valor')).toBeNull()
+  })
+})
+
+describe('salesDocumentKind', () => {
+  it('C6_PRCVEN é do pedido, D2_PRCVEN é da nota', () => {
+    expect(salesDocumentKind('SELECT C5_NUM AS pedido, C6_PRCVEN AS preco_unit FROM x')).toBe(
+      'order'
+    )
+    expect(salesDocumentKind('SELECT D2_DOC AS pedido, D2_PRCVEN AS preco_unit FROM x')).toBe(
+      'invoice'
+    )
+  })
+
+  it('com o alias da tabela na frente e com função em volta', () => {
+    expect(salesDocumentKind('select c6.c6_prcven as PRECO_UNIT from x')).toBe('order')
+    expect(salesDocumentKind('SELECT SD2.D2_PRCVEN AS preco_unit FROM x')).toBe('invoice')
+    expect(salesDocumentKind('SELECT ROUND(C6_PRCVEN, 2) AS preco_unit FROM x')).toBe('order')
+  })
+
+  it('a consulta da Rava: pedidos, com subconsultas depois da lista de colunas', () => {
+    const sql = `SELECT C5_NUM AS pedido, C6_ITEM AS item, C5_EMISSAO AS data,
+       C6_QTDVEN AS quantidade, C6_PRCVEN AS preco_unit, C6_QTDVEN*C6_PRUNIT-C6_VALDESC AS valor,
+       X.excluido AS excluido, CONVERT(VARCHAR(23), C5.S_T_A_M_P_, 121) AS stamp
+FROM SC6020 C6
+JOIN SC5020 C5 ON C5_FILIAL=C6_FILIAL AND C5_NUM=C6_NUM
+OUTER APPLY (SELECT TOP 1 B1_DESC FROM SB1010 B1 WHERE B1_COD=C6_PRODUTO) B1`
+    expect(salesDocumentKind(sql)).toBe('order')
+  })
+
+  it('preco_unit sem campo reconhecível: decide pela coluna pedido', () => {
+    expect(salesDocumentKind('SELECT D2_DOC AS pedido, X.preco AS preco_unit FROM x')).toBe(
+      'invoice'
+    )
+    expect(salesDocumentKind('SELECT C5_NUM AS pedido, C6_VALOR AS valor FROM x')).toBe('order')
+  })
+
+  it('nenhuma coluna diz: null', () => {
+    expect(salesDocumentKind('SELECT a AS pedido, b AS preco_unit FROM x')).toBeNull()
+    expect(salesDocumentKind('SELECT 1')).toBeNull()
+  })
+
+  it('nas referências do contrato SALES: duas de nota e a de pedidos', () => {
+    const kinds = QUERY_CONTRACTS.SALES.referenceSql.map((r) => salesDocumentKind(r.sql))
+    expect(kinds).toEqual(['invoice', 'invoice', 'order'])
   })
 })
