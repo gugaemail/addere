@@ -167,11 +167,25 @@ export async function cancelOrder(userId: string, companyId: string, orderId: st
   if (order.status === 'CANCELLED') throw unprocessable('Pedido já está cancelado')
   if (order.status !== 'PENDING' && order.status !== 'SYNCED')
     throw unprocessable('Apenas pedidos pendentes ou sincronizados podem ser cancelados')
-  return prisma.order.update({
-    where: { id: orderId },
+
+  // Grava só se o pedido continua como foi lido. O envio ao Protheus marca o
+  // pedido SYNCED, ainda sem número, antes do POST (orders.sync): cancelar nesse
+  // meio deixaria cancelado um pedido que pode entrar no ERP. Sincronizado só se
+  // cancela com número — o caso do pedido que o Protheus não encontrou
+  const { count } = await prisma.order.updateMany({
+    where: {
+      id: orderId,
+      status: order.status,
+      ...(order.status === 'SYNCED' ? { protheusOrderId: { not: null } } : {}),
+    },
     data: { status: 'CANCELLED' },
-    include: orderInclude,
   })
+  if (count === 0) {
+    throw conflict(
+      'O pedido mudou de situação (pode estar sendo enviado ao Protheus) e não foi cancelado. Atualize a tela e confira o status.'
+    )
+  }
+  return prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude })
 }
 
 export async function updateOrder(
