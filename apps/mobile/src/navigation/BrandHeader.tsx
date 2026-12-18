@@ -1,9 +1,11 @@
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { User } from 'lucide-react-native'
 import { LogoMark } from '../components/brand/LogoMark'
 import { useLogout } from '../hooks/useAuth'
 import { colors, spacing, radius, typography } from '../theme'
+import { HeaderBackButton } from './HeaderBackButton'
+import { needsJsBackButton } from './backButton'
 
 export function BrandHeader() {
   const insets = useSafeAreaInsets()
@@ -35,6 +37,9 @@ export const brandScreenOptions = {
   header: () => <BrandHeader />,
 } as const
 
+// iOS 26+: o voltar nativo pode ficar sem resposta (ver HeaderBackButton)
+const jsBackButton = needsJsBackButton(Platform.OS, Platform.Version)
+
 // Opções de header para telas de detalhe (título nativo com tipografia da marca)
 export const detailScreenOptions = {
   headerStyle: { backgroundColor: colors.neutral.white },
@@ -47,6 +52,12 @@ export const detailScreenOptions = {
     fontFamily: typography.fontFamily.sansSemibold,
     fontSize: 16,
   },
+  ...(jsBackButton
+    ? {
+        headerLeft: ({ tintColor, canGoBack }: { tintColor?: string; canGoBack?: boolean }) =>
+          canGoBack ? <HeaderBackButton tintColor={tintColor} /> : null,
+      }
+    : {}),
 } as const
 
 const s = StyleSheet.create({

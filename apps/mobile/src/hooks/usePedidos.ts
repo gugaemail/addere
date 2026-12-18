@@ -108,7 +108,9 @@ export function useCancelarPedido() {
       const { data } = await api.patch(`/orders/${orderId}/cancel`)
       return data
     },
-    onSuccess: () => {
+    // Também na falha: o 409 diz que o pedido mudou (ex.: entrou em envio), e a
+    // tela precisa mostrar o status atual
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
     },
   })
