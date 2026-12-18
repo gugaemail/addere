@@ -1,7 +1,7 @@
 import React from 'react'
 import { View, Text, ScrollView, StyleSheet, Alert, type ViewProps } from 'react-native'
 import { useLocalSearchParams, Stack, useRouter } from 'expo-router'
-import { Copy, RefreshCw, SearchCheck, Pencil } from 'lucide-react-native'
+import { CircleX, Copy, RefreshCw, SearchCheck, Pencil } from 'lucide-react-native'
 import {
   usePedido,
   useSincronizarPedido,
@@ -49,7 +49,7 @@ export default function PedidoDetailScreen() {
   const { data: order, isLoading, error } = usePedido(id)
   const { mutate: sincronizar, isPending: isSyncing } = useSincronizarPedido()
   const { mutate: consultarStatus, isPending: isChecking } = useConsultarStatusPedido()
-  const { mutate: cancelar } = useCancelarPedido()
+  const { mutate: cancelar, isPending: isCancelling } = useCancelarPedido()
   // Filiais ativas: distinguem no rótulo duas filiais de mesmo nome
   const { data: branches = [] } = useBranches()
   // Gerente vê os pedidos da equipe, mas não edita nem cancela: isso é do dono
@@ -84,6 +84,28 @@ export default function PedidoDetailScreen() {
     })
   }
 
+  function cancelOrder() {
+    cancelar(id, {
+      onSuccess: () => Alert.alert('Pedido cancelado', 'O pedido foi cancelado com sucesso.'),
+      onError: (err: unknown) => {
+        Alert.alert('Erro', getApiErrorMessage(err, 'Não foi possível cancelar o pedido.'))
+      },
+    })
+  }
+
+  // Pendente que não vai mais ser enviado (ex.: cópia duplicada de um pedido
+  // que já foi). Só o dono cancela; a API recusa se o envio já tiver começado
+  function handleCancelPending() {
+    Alert.alert(
+      'Cancelar pedido',
+      'O pedido não será enviado ao Protheus e ficará como cancelado. Não é possível desfazer.',
+      [
+        { text: 'Voltar', style: 'cancel' },
+        { text: 'Cancelar pedido', style: 'destructive', onPress: cancelOrder },
+      ]
+    )
+  }
+
   function handleCancelar() {
     if (isManager) {
       Alert.alert(
@@ -97,18 +119,7 @@ export default function PedidoDetailScreen() {
       'O pedido não foi encontrado no Protheus. Deseja cancelar este pedido?',
       [
         { text: 'Não', style: 'cancel' },
-        {
-          text: 'Cancelar pedido',
-          style: 'destructive',
-          onPress: () =>
-            cancelar(id, {
-              onSuccess: () =>
-                Alert.alert('Pedido cancelado', 'O pedido foi cancelado com sucesso.'),
-              onError: (err: unknown) => {
-                Alert.alert('Erro', getApiErrorMessage(err, 'Não foi possível cancelar o pedido.'))
-              },
-            }),
-        },
+        { text: 'Cancelar pedido', style: 'destructive', onPress: cancelOrder },
       ]
     )
   }
@@ -275,6 +286,21 @@ export default function PedidoDetailScreen() {
           icon={<Copy size={16} color={buttonForeground.secondary} strokeWidth={1.5} />}
         >
           Copiar pedido
+        </Button>
+      )}
+
+      {/* Some durante o envio: o pedido pode estar entrando no Protheus */}
+      {order.status === 'PENDING' && !isManager && !isSyncing && (
+        <Button
+          testID="btn-cancelar-pedido"
+          variant="ghostDanger"
+          size="lg"
+          style={s.actionBtn}
+          onPress={handleCancelPending}
+          loading={isCancelling}
+          icon={<CircleX size={16} color={buttonForeground.ghostDanger} strokeWidth={1.5} />}
+        >
+          Cancelar pedido
         </Button>
       )}
     </ScrollView>
