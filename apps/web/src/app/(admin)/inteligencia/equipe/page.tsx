@@ -41,6 +41,7 @@ import {
   todayInSaoPaulo,
 } from '@/lib/intel-helpers'
 import { sellerGoalView } from '@/lib/seller-goal'
+import { PORTFOLIO_STATUS_HELP, TEAM_METRIC_HELP } from '@/lib/team-help'
 import { filterMapSellers, mapBounds, withoutPinLabel, withoutPinRows } from '@/lib/team-map'
 import { cn } from '@/lib/utils'
 import { visitMetaLine } from '@/lib/visit-history'
@@ -48,6 +49,7 @@ import { SelectCompanyNotice } from '@/components/intel/SelectCompanyNotice'
 import { Badge } from '@/components/ui/Badge'
 import { Card } from '@/components/ui/Card'
 import { FreshnessBadge } from '@/components/ui/FreshnessBadge'
+import { InfoTip } from '@/components/ui/InfoTip'
 import { KpiCard } from '@/components/ui/KpiCard'
 import { Spinner } from '@/components/ui/Spinner'
 import { Tabs } from '@/components/ui/Tabs'
@@ -187,6 +189,7 @@ export default function EquipePage() {
               value={String(data.totals.planned)}
               icon={CalendarCheck}
               hint={`${data.totals.sellers} vendedor(es) no período`}
+              info={TEAM_METRIC_HELP.planned}
             />
             <KpiCard
               label="Aderência"
@@ -194,18 +197,21 @@ export default function EquipePage() {
               icon={CheckCircle2}
               tone="brand"
               hint={`${data.totals.done} de ${data.totals.planned} realizadas`}
+              info={TEAM_METRIC_HELP.adherence}
             />
             <KpiCard
               label="Positivação da visita"
               value={pctLabel(data.totals.visitPositivationPct)}
               icon={ShoppingCart}
               hint="Visitas com pedido, entre as com desfecho"
+              info={TEAM_METRIC_HELP.visitPositivation}
             />
             <KpiCard
               label="Positivação da carteira"
               value={pctLabel(data.totals.portfolioPositivationPct)}
               icon={Users}
               hint="Clientes que compraram no mês"
+              info={TEAM_METRIC_HELP.portfolioPositivation}
             />
           </div>
 
@@ -511,14 +517,27 @@ function SellerCard({
 
       <SellerGoalBlock goal={seller.goal} />
 
-      <dl className="grid grid-cols-3 gap-2 text-center">
-        <Stat label="Previstas" value={String(seller.planned)} />
-        <Stat label="Realizadas" value={String(seller.done)} />
-        <Stat label="Aderência" value={pctLabel(seller.adherencePct)} />
+      {/* relative: a dica de cada número ocupa a largura da linha, logo abaixo */}
+      <dl className="relative grid grid-cols-3 gap-2 text-center">
+        <Stat label="Previstas" value={String(seller.planned)} info={TEAM_METRIC_HELP.planned} />
+        <Stat label="Realizadas" value={String(seller.done)} info={TEAM_METRIC_HELP.done} />
+        <Stat
+          label="Aderência"
+          value={pctLabel(seller.adherencePct)}
+          info={TEAM_METRIC_HELP.adherence}
+        />
       </dl>
-      <dl className="grid grid-cols-2 gap-2 text-center">
-        <Stat label="Positivação da visita" value={pctLabel(seller.visitPositivationPct)} />
-        <Stat label="Positivação da carteira" value={pctLabel(seller.portfolioPositivationPct)} />
+      <dl className="relative grid grid-cols-2 gap-2 text-center">
+        <Stat
+          label="Positivação da visita"
+          value={pctLabel(seller.visitPositivationPct)}
+          info={TEAM_METRIC_HELP.visitPositivation}
+        />
+        <Stat
+          label="Positivação da carteira"
+          value={pctLabel(seller.portfolioPositivationPct)}
+          info={TEAM_METRIC_HELP.portfolioPositivation}
+        />
       </dl>
 
       {alerts.map((alert) => (
@@ -636,14 +655,17 @@ function TeamPortfolioCard({ portfolio }: { portfolio: TeamPortfolioDto }) {
           {portfolio.total} cliente{portfolio.total === 1 ? '' : 's'}
         </Badge>
       </div>
-      <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
+      {/* relative + w-fit: a dica de cada status ocupa a largura da linha de
+          status, logo abaixo — sem esticar pelo card inteiro na tela larga */}
+      <ul className="relative flex w-fit max-w-full flex-wrap gap-x-5 gap-y-1.5 text-sm">
         {PORTFOLIO_STATUS_ORDER.map(({ status, label, className }) => (
-          <li key={status} className="flex items-center gap-1.5">
+          <li key={status} className="group/info flex cursor-help items-center gap-1.5">
             <span className={`inline-block h-2.5 w-2.5 rounded-full ${className}`} aria-hidden />
             <span className="text-[var(--text-secondary)]">{label}</span>
             <span className="font-semibold text-[var(--text-primary)]">
               {portfolio.byStatus[status]}
             </span>
+            <InfoTip text={PORTFOLIO_STATUS_HELP[status]} label={label} />
           </li>
         ))}
       </ul>
@@ -701,10 +723,17 @@ function SellerGoalBlock({ goal }: { goal: TeamSellerGoal | null }) {
   )
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+// Com `info`, o quadro todo abre a dica (group/info), e ela se posiciona pela
+// <dl> em volta — que precisa ser `relative`.
+function Stat({ label, value, info }: { label: string; value: string; info?: string }) {
   return (
-    <div className="rounded-lg bg-[var(--bg-page)] px-2 py-2">
-      <dt className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">{label}</dt>
+    <div
+      className={cn('rounded-lg bg-[var(--bg-page)] px-2 py-2', info && 'group/info cursor-help')}
+    >
+      <dt className="flex items-center justify-center gap-1 text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+        {label}
+        {info && <InfoTip text={info} label={label} size={12} />}
+      </dt>
       <dd className="mt-0.5 text-base font-semibold text-[var(--text-primary)]">{value}</dd>
     </div>
   )
