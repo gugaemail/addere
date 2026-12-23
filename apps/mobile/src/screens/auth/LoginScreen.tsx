@@ -8,8 +8,10 @@ import { useLogin, BIOMETRIC_KEY } from '../../hooks/useAuth'
 import { useAuthStore } from '../../store/auth.store'
 import { useCompanyStore } from '../../store/company.store'
 import { api } from '../../lib/api'
+import { env } from '../../config/env'
 import { LogoMark } from '../../components/brand/LogoMark'
 import { getApiErrorMessage } from '../../lib/errors'
+import { Badge } from '../../components/ui/Badge'
 import { Input } from '../../components/ui/Input'
 import { KeyboardInsetView } from '../../components/ui/KeyboardAware'
 import { Button, buttonForeground } from '../../components/ui/Button'
@@ -123,6 +125,15 @@ export function LoginScreen() {
             <LogoMark size={56} variant="light" />
             <Text style={styles.title}>Addere</Text>
             <Text style={styles.subtitle}>ERP Mobile</Text>
+            {/* O staging tem outro banco: usuário de produção não entra aqui.
+                Só com 'staging' explícito, para nunca aparecer aos vendedores */}
+            {env.appEnv === 'staging' && (
+              <View style={styles.envBadge}>
+                <Badge variant="warning" testID="badge-staging">
+                  STAGING
+                </Badge>
+              </View>
+            )}
           </View>
 
           {/* Inputs */}
@@ -220,6 +231,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.neutral.textSub,
     marginTop: spacing.xs,
+  },
+  envBadge: {
+    marginTop: spacing.sm,
   },
   fields: {
     gap: spacing.md,
