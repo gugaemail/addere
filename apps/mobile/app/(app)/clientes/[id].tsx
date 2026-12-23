@@ -19,6 +19,7 @@ import type { Order } from '@addere/types'
 import { fmtMoeda, fmtData, formatDocument, formatPhone } from '../../../src/utils/format'
 import { STATUS_LABEL, STATUS_BADGE } from '../../../src/utils/orderStatus'
 import { showRegistryBlockedBadge } from '../../../src/utils/customerBlock'
+import { splitEmails } from '../../../src/utils/customerEmails'
 
 // Remove caracteres não numéricos e adiciona +55 se necessário
 function toDialable(phone: string): string {
@@ -89,6 +90,24 @@ function InfoRow({ label, value }: { label: string; value?: string | null }) {
     <View style={styles.infoRow}>
       <Text style={styles.infoLabel}>{label}</Text>
       <Text style={styles.infoValue}>{value}</Text>
+    </View>
+  )
+}
+
+// Um e-mail por linha: o Protheus manda vários num campo só
+function EmailRow({ email }: { email?: string | null }) {
+  const emails = splitEmails(email)
+  if (emails.length === 0) return null
+  return (
+    <View style={styles.infoRow}>
+      <Text style={styles.infoLabel}>Email</Text>
+      <View style={styles.emailList}>
+        {emails.map((address) => (
+          <Text key={address} style={[styles.infoValue, styles.emailValue]}>
+            {address}
+          </Text>
+        ))}
+      </View>
     </View>
   )
 }
@@ -177,7 +196,7 @@ export default function ClienteDetailScreen() {
         <Text style={styles.sectionTitle}>Dados do cliente</Text>
         <InfoRow label="Nome" value={customer.name} />
         {showDocument && <InfoRow label="Documento" value={formatDocument(customer.document)} />}
-        {showEmail && <InfoRow label="Email" value={customer.email} />}
+        {showEmail && <EmailRow email={customer.email} />}
         {showPhone && <PhoneRow phone={customer.phone} />}
         {showAddress && <InfoRow label="Endereço" value={customer.address} />}
         {showMunicipio && <InfoRow label="Cidade" value={customer.municipio} />}
@@ -248,6 +267,9 @@ const styles = StyleSheet.create({
     maxWidth: '60%',
     textAlign: 'right',
   },
+  emailList: { flex: 1, marginLeft: spacing.md, gap: spacing.xs },
+  // A coluna já limita a largura; os 60% do valor quebrariam endereço longo
+  emailValue: { maxWidth: '100%' },
   orderCard: { marginBottom: spacing.sm, flexDirection: 'row', alignItems: 'center' },
   orderHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   orderDate: {
