@@ -109,7 +109,12 @@ async function loadPortfolioItems(
       customerCode: { in: portfolio.map((c) => c.protheusCode as string) },
       ...(statuses ? { status: { in: statuses } } : {}),
     },
-    orderBy: [{ scoreTotal: 'desc' }, { daysSinceLastPurchase: 'desc' }],
+    // Sem score = fora do ranking (visitado há pouco, parado há mais de 1 ano):
+    // vai para o fim. No DESC, o Postgres põe os nulos primeiro.
+    orderBy: [
+      { scoreTotal: { sort: 'desc', nulls: 'last' } },
+      { daysSinceLastPurchase: { sort: 'desc', nulls: 'last' } },
+    ],
   })
 
   const items = signals

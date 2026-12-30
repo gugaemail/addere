@@ -128,6 +128,21 @@ describe('GET /intel/app/customers/signals', () => {
     expect(items.filter((i) => i.status === 'LATE')).toHaveLength(5)
   })
 
+  it.each(['/intel/app/customers/signals', '/intel/app/portfolio'])(
+    '%s: cliente sem score vai para o fim, não para o topo',
+    async (url) => {
+      portfolioOf(1)
+      prismaMock.customerSignal.findMany.mockResolvedValue([signal('C0001', 'LATE')])
+      const res = await app.inject({ method: 'GET', url, headers: auth() })
+      expect(res.statusCode).toBe(200)
+      // Quem ordena é o banco: sem o nulls explícito, o DESC traz os nulos primeiro
+      expect(prismaMock.customerSignal.findMany.mock.calls[0][0].orderBy).toEqual([
+        { scoreTotal: { sort: 'desc', nulls: 'last' } },
+        { daysSinceLastPurchase: { sort: 'desc', nulls: 'last' } },
+      ])
+    }
+  )
+
   it('status desconhecido → 400', async () => {
     const res = await app.inject({
       method: 'GET',
